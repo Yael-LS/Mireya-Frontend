@@ -8,6 +8,7 @@ type Card = {
   media: "tv" | "movie";
   title: string;
   original_title: string | null;
+  english_title?: string | null;
   year: string | null;
   kind: string;
   genres: string[];
@@ -57,7 +58,25 @@ function loadCard(ref: TmdbRef) {
   return cache.get(key)!;
 }
 
-const shortDate = (iso: string) => new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${iso}T12:00:00Z`)).replace(".", "");
+const norm = (text: string | null | undefined) =>
+  (text ?? "")
+    .normalize("NFD")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, "");
+
+// ¿El texto del enlace nombra de verdad esta obra? A veces el modelo le pone un
+// enlace de TMDB a otra cosa («su graduación del [17 de septiembre](…)»), y la
+// tarjeta de una serie cualquiera aparecía a media frase.
+export function namesCard(label: string, card: Pick<Card, "title" | "original_title" | "english_title" | "episode">) {
+  const text = norm(label);
+  if (!text) return false;
+  return [card.title, card.original_title, card.english_title, card.episode?.title].some((name) => {
+    const title = norm(name);
+    return Boolean(title) && (text.includes(title) || (text.length >= 5 && title.includes(text)));
+  });
+}
+
+const shortDate =(iso: string) => new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${iso}T12:00:00Z`)).replace(".", "");
 
 function Footer({ card }: { card: Card }) {
   return (
@@ -70,7 +89,7 @@ function Footer({ card }: { card: Card }) {
   );
 }
 
-export default function TmdbCard({ href, tmdb, children }: { href: string; tmdb: TmdbRef; children: ReactNode }) {
+export default function TmdbCard({ href, tmdb, label, children }: { href: string; tmdb: TmdbRef; label: string; children: ReactNode }) {
   const [card, setCard] = useState<Card | null | undefined>(undefined);
   useEffect(() => {
     let alive = true;
@@ -103,6 +122,9 @@ export default function TmdbCard({ href, tmdb, children }: { href: string; tmdb:
         </span>
       </span>
     );
+
+  // El enlace no hablaba de esta obra: queda el texto tal cual, sin tarjeta ni enlace.
+  if (!namesCard(label, card)) return <>{children}</>;
 
   const ep = card.episode;
   const meta = [card.kind, card.year, card.media === "tv" && card.episodes ? `${card.episodes} episodios` : null, card.media === "movie" && card.runtime ? `${card.runtime} min` : null].filter(Boolean).join(" · ");

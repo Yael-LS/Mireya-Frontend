@@ -175,11 +175,14 @@ function MultimediaLink({ href, children, ...props }: ComponentProps<"a">) {
     const tmdb = tmdbRef(url);
     if (tmdb) {
       return (
-        <TmdbCard href={href} tmdb={tmdb}>
+        <TmdbCard href={href} tmdb={tmdb} label={label}>
           {children}
         </TmdbCard>
       );
     }
+
+    // Un enlace de TMDB que no apunta a ninguna obra lo inventó el modelo: queda solo el texto.
+    if (url.hostname.replace(/^www\./, "").endsWith("themoviedb.org")) return <>{children}</>;
 
     const youtube = youtubeEmbedUrl(url);
     if (youtube) {
