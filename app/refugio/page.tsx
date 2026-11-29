@@ -5,9 +5,10 @@ import type { ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BookOpen, Camera, ChevronLeft, EyeOff, KeyRound, MessageCircle, Music, Plus, RefreshCw, Sparkles, Trash2, Tv, Wind } from "lucide-react";
+import { BookOpen, CalendarDays, Camera, ChevronLeft, EyeOff, KeyRound, MessageCircle, Music, Plus, RefreshCw, Sparkles, Trash2, Tv, Wind } from "lucide-react";
 import { softNavigate } from "../components/PageVeil";
 import PinPad from "../components/PinPad";
+import MemoryDatePicker from "../components/MemoryDatePicker";
 import TulipIcon from "../components/TulipIcon";
 import { SKIP_CURTAIN_KEY } from "../components/WelcomeCurtain";
 import { KIND_LABELS, RECALL_KEY } from "../components/refugio-types";
@@ -77,6 +78,11 @@ function dayOfYear() {
   return Math.floor((now.getTime() - new Date(now.getFullYear(), 0, 0).getTime()) / 86_400_000);
 }
 
+// "2026-11-29" en la hora de México: el calendario no deja elegir un día después de este.
+function todayInMexico() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Mexico_City" }).format(new Date());
+}
+
 function formatDate(value: string | null) {
   if (!value) return null;
   return new Date(`${value}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "long", year: "numeric" });
@@ -107,6 +113,8 @@ export default function RefugioPage() {
   const photoInput = useRef<HTMLInputElement>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [photoBusy, setPhotoBusy] = useState<string | null>(null);
+  // El momento al que se le está cambiando la fecha (abre la hoja de «¿cuándo pasó?»).
+  const [dating, setDating] = useState<RefugioItem | null>(null);
   // Los enlaces de las fotos caducan a la hora; se renuevan al volver o si una foto no carga.
   const signedAt = useRef(0);
   const refreshing = useRef(false);
@@ -244,6 +252,23 @@ export default function RefugioPage() {
     } catch (cause) {
       setItems((current) => [item, ...current]);
       setLoadError(cause instanceof Error ? cause.message : "No se pudo borrar el momento.");
+    }
+  };
+
+  const changeDate = async (item: RefugioItem, day: string) => {
+    setDating(null);
+    if (day === item.moment_date) return;
+    setItems((current) => current.map((entry) => (entry.id === item.id ? { ...entry, moment_date: day } : entry)));
+    try {
+      const updated = await api<RefugioItem>(`refugio/items/${item.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ moment_date: day }),
+      });
+      setItems((current) => current.map((entry) => (entry.id === item.id ? updated : entry)));
+    } catch (cause) {
+      setItems((current) => current.map((entry) => (entry.id === item.id ? item : entry)));
+      setLoadError(cause instanceof Error ? cause.message : "No se pudo cambiar la fecha.");
     }
   };
 
@@ -507,9 +532,14 @@ export default function RefugioPage() {
               )}
               <figcaption className="px-1 pb-1 pt-2 text-center">
                 <span className="block truncate font-hand text-[20px] text-[#7a2c43]">{item.title}</span>
-                {item.moment_date && <span className="block text-[11px] text-[#8a4a5c]">{formatDate(item.moment_date)}</span>}
+                <button type="button" onClick={() => setDating(item)} className="text-[11px] text-[#8a4a5c] underline decoration-dotted underline-offset-2 hover:text-[#b8456a]" aria-label={`Cambiar la fecha de ${item.title}`}>
+                  {item.moment_date ? formatDate(item.moment_date) : "ponerle fecha"}
+                </button>
               </figcaption>
               <div className="ref-moment-tools">
+                <button type="button" onClick={() => setDating(item)} className="ref-moment-tool" aria-label={`Cambiar la fecha de ${item.title}`} title="Cambiar fecha">
+                  <CalendarDays size={15} />
+                </button>
                 {item.photo_url && (
                   <button type="button" onClick={() => askPhotoFor(item)} disabled={photoBusy === item.id} className="ref-moment-tool" aria-label={`Cambiar la foto de ${item.title}`} title="Cambiar foto">
                     <Camera size={15} />
@@ -540,6 +570,16 @@ export default function RefugioPage() {
           ))}
         </div>
       </section>
+
+      {dating && (
+        <MemoryDatePicker
+          value={dating.moment_date}
+          today={todayInMexico()}
+          onPick={(day) => void changeDate(dating, day)}
+          onClose={() => setDating(null)}
+          hint="este momento quedará en el día de hoy"
+        />
+      )}
 
       {loadError && <p className="relative z-10 mx-auto max-w-6xl px-4 text-sm text-rose-700 sm:px-8">{loadError}</p>}
 
