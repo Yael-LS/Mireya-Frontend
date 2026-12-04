@@ -34,6 +34,7 @@ import IdeasBox from "./components/IdeasBox";
 import TmdbCard, { tmdbRef } from "./components/TmdbCard";
 import MemoriesBox, { MemoriesIcon } from "./components/MemoriesBox";
 import ScrapbookBackground from "./components/ScrapbookBackground";
+import SpotifyTrack from "./components/SpotifyTrack";
 import TulipIcon from "./components/TulipIcon";
 import WelcomeCurtain from "./components/WelcomeCurtain";
 import { RECALL_KEY } from "./components/refugio-types";
@@ -118,13 +119,13 @@ function textFromChildren(children: ReactNode): string {
   return "";
 }
 
-function spotifyEmbedUrl(url: URL): { src: string; height: number } | null {
+function spotifyEmbedUrl(url: URL): { src: string; height: number; track?: string } | null {
   if (!url.hostname.endsWith("spotify.com")) return null;
   const parts = url.pathname.split("/").filter(Boolean);
   if (parts[0]?.startsWith("intl-")) parts.shift();
   const [kind, id] = parts;
   if (!id || !["track", "album", "playlist"].includes(kind)) return null;
-  return { src: `https://open.spotify.com/embed/${kind}/${id}`, height: kind === "track" ? 80 : 152 };
+  return { src: `https://open.spotify.com/embed/${kind}/${id}`, height: kind === "track" ? 80 : 152, ...(kind === "track" ? { track: id } : {}) };
 }
 
 function youtubeEmbedUrl(url: URL): string | null {
@@ -156,6 +157,13 @@ function MultimediaLink({ href, children, ...props }: ComponentProps<"a">) {
   try {
     const url = new URL(href);
     const spotify = spotifyEmbedUrl(url);
+    // Las canciones se verifican antes de pintar el reproductor (álbumes y playlists, no).
+    if (spotify?.track)
+      return (
+        <SpotifyTrack id={spotify.track} label={label}>
+          {children}
+        </SpotifyTrack>
+      );
     if (spotify) {
       return (
         <span className="my-3 block not-prose">
@@ -369,8 +377,17 @@ export default function Home() {
     })();
   }, [unlocked]);
 
+  // Solo se baja al final cuando la conversación crece (un mensaje nuevo o la
+  // respuesta escribiéndose). Reaccionar con un corazón no mueve la vista.
+  const lastSeen = useRef({ count: 0, text: "", streaming: false, settled });
   useEffect(() => {
     if (!endRef.current) return;
+    const last = messages[messages.length - 1];
+    const now = { count: messages.length, text: last?.content ?? "", streaming: isStreaming, settled };
+    const before = lastSeen.current;
+    lastSeen.current = now;
+    const grew = now.count !== before.count || now.text !== before.text || now.streaming !== before.streaming || now.settled !== before.settled;
+    if (!grew && !jumpToEnd.current) return;
     endRef.current.scrollIntoView({ behavior: jumpToEnd.current ? "auto" : "smooth", block: "end" });
     jumpToEnd.current = false;
   }, [messages, isStreaming, settled]);
@@ -596,7 +613,9 @@ export default function Home() {
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Enter" && !event.shiftKey) {
+    // En el celular, Enter es un salto de línea y se envía con el botón; en la
+    // compu, Enter envía y Shift+Enter hace el salto.
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !window.matchMedia("(hover: none) and (pointer: coarse)").matches) {
       event.preventDefault();
       void sendMessage();
     }
