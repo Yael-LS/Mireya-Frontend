@@ -80,7 +80,6 @@ export function PhotoTray({ src, onRemove }: { src: string; onRemove: () => void
       </span>
       <div className="min-w-0 flex-1">
         <p className="font-hand text-xl leading-tight text-[#7a2c43]">la foto va con tu mensaje</p>
-        <p className="mt-0.5 text-xs leading-snug text-[#7d4a5a]">el biógrafo la verá solo en este mensaje</p>
       </div>
       <button type="button" onClick={onRemove} aria-label="Quitar la foto" className="grid size-11 shrink-0 place-items-center rounded-full bg-white text-[#8f475a] shadow-[0_2px_6px_-2px_rgba(122,44,67,.4)] hover:bg-[#fff5f8]">
         <X size={16} />
