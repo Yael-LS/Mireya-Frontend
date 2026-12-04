@@ -35,14 +35,14 @@ import TmdbCard, { tmdbRef } from "./components/TmdbCard";
 import MemoriesBox, { MemoriesIcon } from "./components/MemoriesBox";
 import ScrapbookBackground from "./components/ScrapbookBackground";
 import SpotifyTrack from "./components/SpotifyTrack";
-import { PhotoPolaroid, PhotoTray, PhotoViewer } from "./components/ChatPhoto";
+import { MAX_PHOTOS, PhotoStack, PhotoTray, PhotoViewer } from "./components/ChatPhoto";
 import { preparePhoto } from "./lib/photo";
 import TulipIcon from "./components/TulipIcon";
 import WelcomeCurtain from "./components/WelcomeCurtain";
 import { RECALL_KEY } from "./components/refugio-types";
 import type { RecallMoment } from "./components/refugio-types";
 
-type Message = { id?: string; role: "user" | "assistant"; content: string; created_at?: string; hearted?: boolean; photo_url?: string | null; refugio_item_id?: string | null };
+type Message = { id?: string; role: "user" | "assistant"; content: string; created_at?: string; hearted?: boolean; photo_urls?: (string | null)[]; photo_saved?: boolean[] };
 type StreamEvent = { type: string; delta?: string; message?: string; user_message_id?: string; message_id?: string | null };
 type Session = { id: string; title: string; created_at: string; updated_at: string };
 
@@ -260,8 +260,8 @@ export default function Home() {
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
   const [input, setInput] = useState("");
   // La foto elegida para el próximo mensaje, y la que se ve en grande.
-  const [photo, setPhoto] = useState<{ file: File; preview: string } | null>(null);
-  const [viewing, setViewing] = useState<Message | null>(null);
+  const [photos, setPhotos] = useState<{ file: File; preview: string }[]>([]);
+  const [viewing, setViewing] = useState<{ message: Message; index: number } | null>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const [isStreaming, setIsStreaming] = useState(false);
   const [isLoadingSession, setIsLoadingSession] = useState(true);
@@ -409,17 +409,17 @@ export default function Home() {
 
   const sendMessage = async (prompt?: string) => {
     const question = (prompt ?? input).trim();
-    // Una sugerencia (prompt) va sin la foto elegida.
-    const attached = prompt === undefined ? photo : null;
-    if ((!question && !attached) || isStreaming || !currentSessionId) return;
+    // Una sugerencia (prompt) va sin las fotos elegidas.
+    const attached = prompt === undefined ? photos : [];
+    if ((!question && !attached.length) || isStreaming || !currentSessionId) return;
 
-    let prepared: { photo_base64: string; photo_type: string } | null = null;
-    if (attached) {
+    let prepared: { photo_base64: string; photo_type: string }[] = [];
+    if (attached.length) {
       try {
-        // Basta con 1280 px: el biógrafo la ve en resolución baja y así sube rápido.
-        prepared = await preparePhoto(attached.file, 1280);
+        // Basta con 1280 px: el biógrafo las ve en resolución baja y así suben rápido.
+        prepared = await Promise.all(attached.map((item) => preparePhoto(item.file, 1280)));
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "No se pudo preparar la foto.");
+        setError(cause instanceof Error ? cause.message : "No se pudo preparar una de las fotos.");
         return;
       }
     }
@@ -432,18 +432,19 @@ export default function Home() {
       });
     }
 
-    setMessages((current) => [...current, { role: "user", content: question, photo_url: attached?.preview }, { role: "assistant", content: "" }]);
+    const previews = attached.map((item) => item.preview);
+    setMessages((current) => [...current, { role: "user", content: question, ...(previews.length ? { photo_urls: previews } : {}) }, { role: "assistant", content: "" }]);
     setInput("");
-    if (attached) setPhoto(null);
+    if (attached.length) setPhotos([]);
     if (textareaRef.current) textareaRef.current.style.height = "auto";
 
-    const result = await streamReply(currentSessionId, { message: question, ...(prepared ?? {}) });
+    const result = await streamReply(currentSessionId, { message: question, ...(prepared.length ? { photos: prepared } : {}) });
     if (result === "lost") {
       // Su mensaje no alcanzó a guardarse: se le devuelve a la caja de texto
-      // (con su foto) para que no tenga que escribirlo otra vez.
+      // (con sus fotos) para que no tenga que escribirlo otra vez.
       setMessages((current) => current.slice(0, -1));
       setInput(question);
-      if (attached) setPhoto(attached);
+      if (attached.length) setPhotos(attached);
     }
 
     // Tras la respuesta (no antes), una invitación suave a su Refugio.
@@ -462,7 +463,7 @@ export default function Home() {
 
   // "ok": hubo respuesta. "saved": su mensaje está guardado pero sin respuesta.
   // "lost": su mensaje no llegó al servidor.
-  const streamReply = async (sessionId: string, payload: { message?: string; retry?: boolean; photo_base64?: string; photo_type?: string }): Promise<"ok" | "saved" | "lost"> => {
+  const streamReply = async (sessionId: string, payload: { message?: string; retry?: boolean; photos?: { photo_base64: string; photo_type: string }[] }): Promise<"ok" | "saved" | "lost"> => {
     setError("");
     setIsStreaming(true);
     let saved = Boolean(payload.retry);
@@ -537,16 +538,21 @@ export default function Home() {
     }
   };
 
-  const pickPhoto = (file: File | undefined) => {
-    if (!file) return;
-    if (photo) URL.revokeObjectURL(photo.preview);
-    setPhoto({ file, preview: URL.createObjectURL(file) });
+  // Caben hasta 4 fotos por mensaje; si eligió más, se toman las primeras.
+  const pickPhotos = (files: FileList | null) => {
+    const room = MAX_PHOTOS - photos.length;
+    const chosen = Array.from(files ?? []).slice(0, Math.max(0, room));
+    if (!chosen.length) return;
+    if ((files?.length ?? 0) > room) setError(`Caben hasta ${MAX_PHOTOS} fotos por mensaje: se agregaron las primeras ${room}.`);
+    setPhotos((current) => [...current, ...chosen.map((file) => ({ file, preview: URL.createObjectURL(file) }))]);
     textareaRef.current?.focus();
   };
 
-  const removePhoto = () => {
-    if (photo) URL.revokeObjectURL(photo.preview);
-    setPhoto(null);
+  const removePhoto = (index: number) => {
+    setPhotos((current) => {
+      URL.revokeObjectURL(current[index]?.preview ?? "");
+      return current.filter((_, i) => i !== index);
+    });
   };
 
   // Los enlaces firmados de las fotos caducan a la hora: si una no carga, se recarga la conversación.
@@ -555,15 +561,21 @@ export default function Home() {
     if (!currentSessionId || Date.now() - refreshPhotos.current < 60_000) return;
     refreshPhotos.current = Date.now();
     void request<Message[]>(`sessions/${currentSessionId}/messages`)
-      .then((data) => setMessages((current) => current.map((message) => ({ ...message, photo_url: data.find((d) => d.id === message.id)?.photo_url ?? message.photo_url }))))
+      .then((data) => setMessages((current) => current.map((message) => ({ ...message, photo_urls: data.find((d) => d.id === message.id)?.photo_urls ?? message.photo_urls }))))
       .catch(() => null);
   };
 
-  const saveAsMoment = async (message: Message) => {
+  // Guarda como momento del Refugio la foto que está viendo.
+  const saveAsMoment = async (message: Message, index: number) => {
     if (!message.id || !currentSessionId) return;
-    const { refugio_item_id } = await request<{ refugio_item_id: string }>(`sessions/${currentSessionId}/messages/${message.id}/moment`, { method: "POST" });
-    setMessages((current) => current.map((item) => (item.id === message.id ? { ...item, refugio_item_id } : item)));
-    setViewing((current) => (current && current.id === message.id ? { ...current, refugio_item_id } : current));
+    await request<{ refugio_item_id: string }>(`sessions/${currentSessionId}/messages/${message.id}/moment?index=${index}`, { method: "POST" });
+    const mark = (item: Message) => {
+      const saved = [...(item.photo_saved ?? (item.photo_urls ?? []).map(() => false))];
+      saved[index] = true;
+      return { ...item, photo_saved: saved };
+    };
+    setMessages((current) => current.map((item) => (item.id === message.id ? mark(item) : item)));
+    setViewing((current) => (current && current.message.id === message.id ? { ...current, message: mark(current.message) } : current));
   };
 
   const toggleHeart = async (message: Message) => {
@@ -938,7 +950,7 @@ export default function Home() {
 
                       <div className={`msg-line flex max-w-full items-center gap-1.5 ${message.role === "user" ? "flex-row-reverse" : ""}`}>
                       <div
-                        className={`group relative min-w-0 ${message.role === "user" ? `bubble-user ${message.photo_url ? (message.content ? "has-photo" : "is-photo-only") : ""}` : "bubble-note"}`}
+                        className={`group relative min-w-0 ${message.role === "user" ? `bubble-user ${message.photo_urls?.length ? (message.content ? "has-photo" : "is-photo-only") : ""}` : "bubble-note"}`}
                         // Doble toque para reaccionar, como en WhatsApp.
                         onDoubleClick={() => void toggleHeart(message)}
                       >
@@ -953,8 +965,8 @@ export default function Home() {
                         )}
                         {message.role === "user" ? (
                           <>
-                            {message.photo_url && (
-                              <PhotoPolaroid src={message.photo_url} createdAt={message.created_at} alone={!message.content} onOpen={() => setViewing(message)} onBroken={reloadPhotos} />
+                            {Boolean(message.photo_urls?.length) && (
+                              <PhotoStack urls={message.photo_urls ?? []} createdAt={message.created_at} alone={!message.content} onOpen={(index) => setViewing({ message, index })} onBroken={reloadPhotos} />
                             )}
                             {message.content && <p className="whitespace-pre-wrap text-[13.5px] leading-relaxed sm:text-[15px]">{message.content}</p>}
                           </>
@@ -1085,24 +1097,25 @@ export default function Home() {
               }}
               className="mx-auto max-w-3xl"
             >
-              {photo && <PhotoTray src={photo.preview} onRemove={removePhoto} />}
+              {photos.length > 0 && <PhotoTray previews={photos.map((item) => item.preview)} onRemove={removePhoto} onAdd={() => photoInput.current?.click()} />}
               <div className="flex items-end gap-2 rounded-[1.4rem] border border-white/90 bg-white/70 p-1.5 shadow-[0_10px_24px_-16px_rgba(122,44,67,.6)] transition focus-within:bg-white/90 focus-within:ring-4 focus-within:ring-white/50 sm:p-2">
                 <input
                   ref={photoInput}
                   type="file"
                   accept="image/*"
+                  multiple
                   className="hidden"
                   onChange={(event) => {
-                    pickPhoto(event.target.files?.[0]);
+                    pickPhotos(event.target.files);
                     event.target.value = "";
                   }}
                 />
                 <button
                   type="button"
                   onClick={() => photoInput.current?.click()}
-                  disabled={isStreaming || !currentSessionId}
-                  aria-label={photo ? "Cambiar la foto" : "Añadir una foto"}
-                  className={`grid size-9 shrink-0 place-items-center rounded-xl transition sm:size-10 disabled:opacity-50 ${photo ? "bg-[#fde9ee] text-[#be4d69]" : "text-[#9e3b56] hover:bg-white/80"}`}
+                  disabled={isStreaming || !currentSessionId || photos.length >= MAX_PHOTOS}
+                  aria-label={photos.length >= MAX_PHOTOS ? `Ya son ${MAX_PHOTOS} fotos, el máximo` : "Añadir una foto"}
+                  className={`grid size-9 shrink-0 place-items-center rounded-xl transition sm:size-10 disabled:opacity-50 ${photos.length ? "bg-[#fde9ee] text-[#be4d69]" : "text-[#9e3b56] hover:bg-white/80"}`}
                 >
                   <Camera size={19} strokeWidth={1.8} />
                 </button>
@@ -1123,7 +1136,7 @@ export default function Home() {
                 />
                 <button
                   type="submit"
-                  disabled={(!input.trim() && !photo) || isStreaming || !currentSessionId}
+                  disabled={(!input.trim() && !photos.length) || isStreaming || !currentSessionId}
                   className="grid size-9 sm:size-10 place-items-center rounded-xl bg-[#522b37] text-[#fff0f3] transition hover:bg-[#3d1d27] disabled:bg-[#edd0d7] disabled:text-white"
                 >
                   {isStreaming ? <Sparkles size={16} className="animate-spin" /> : <ArrowUp size={16} />}
@@ -1141,13 +1154,14 @@ export default function Home() {
       )}
 
       {memoryOpen && <MemoriesBox api={request} onClose={() => setMemoryOpen(false)} />}
-      {viewing?.photo_url && (
+      {viewing && Boolean(viewing.message.photo_urls?.length) && (
         <PhotoViewer
-          src={viewing.photo_url}
-          createdAt={viewing.created_at}
-          saved={Boolean(viewing.refugio_item_id)}
-          canSave={Boolean(viewing.id)}
-          onSave={() => saveAsMoment(viewing)}
+          urls={viewing.message.photo_urls ?? []}
+          start={viewing.index}
+          createdAt={viewing.message.created_at}
+          saved={viewing.message.photo_saved ?? []}
+          canSave={Boolean(viewing.message.id)}
+          onSave={(index) => saveAsMoment(viewing.message, index)}
           onClose={() => setViewing(null)}
         />
       )}
