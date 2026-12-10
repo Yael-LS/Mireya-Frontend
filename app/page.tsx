@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ComponentType, ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { BookHeart,
@@ -22,6 +22,7 @@ import { BookHeart,
   RefreshCw,
   Sparkles,
   Trash2,
+  Tv,
   User,
   X,
 } from "lucide-react";
@@ -33,6 +34,8 @@ import AvatarPicker, { DEFAULT_AVATAR } from "./components/AvatarPicker";
 import IdeasBox from "./components/IdeasBox";
 import TmdbCard, { tmdbRef } from "./components/TmdbCard";
 import MemoriesBox, { MemoriesIcon } from "./components/MemoriesBox";
+import RolePicker from "./components/RolePicker";
+import type { ChatRole } from "./components/RolePicker";
 import ScrapbookBackground from "./components/ScrapbookBackground";
 import SpotifyTrack from "./components/SpotifyTrack";
 import { MAX_PHOTOS, PhotoStack, PhotoTray, PhotoViewer } from "./components/ChatPhoto";
@@ -44,7 +47,13 @@ import type { RecallMoment } from "./components/refugio-types";
 
 type Message = { id?: string; role: "user" | "assistant"; content: string; created_at?: string; hearted?: boolean; photo_urls?: (string | null)[]; photo_saved?: boolean[] };
 type StreamEvent = { type: string; delta?: string; message?: string; user_message_id?: string; message_id?: string | null };
-type Session = { id: string; title: string; created_at: string; updated_at: string };
+type ChatMode = "normal" | "invitado" | "mireya" | "nostalgia";
+type Session = { id: string; title: string; created_at: string; updated_at: string; chat_mode?: ChatMode };
+// `draft`: el texto se queda escrito sin enviarse, para que lo complete.
+type Suggestion = { icon: ComponentType<{ size?: number; strokeWidth?: number; className?: string }>; title: string; label: string; draft?: boolean };
+
+// Las de antes de elegir rol («normal») cuentan como de invitado.
+const isMireya = (session?: Session) => session?.chat_mode === "mireya" || session?.chat_mode === "nostalgia";
 
 const DRAFT_KEY = "mireya-draft-";
 
@@ -66,11 +75,18 @@ function takeRecallMoment(): RecallMoment | null {
   }
 }
 
-const suggestions = [
+const guestSuggestions: Suggestion[] = [
   { icon: Music, title: "Su top de Taylor", label: "¿Cuáles son sus canciones favoritas de Taylor Swift y por qué?" },
   { icon: GraduationCap, title: "Momentos felices", label: "Cuéntame del día de su graduación." },
   { icon: Heart, title: "Su corazón", label: "¿Qué hace de Mireya una persona tan especial?" },
   { icon: Flower2, title: "Días grises", label: "¿Qué cosas la hacen sonreír en un día gris?" },
+];
+
+const mireyaSuggestions: Suggestion[] = [
+  { icon: Music, title: "Mi canción de hoy", label: "Hoy traigo una canción pegada y te quiero contar por qué.", draft: true },
+  { icon: Sparkles, title: "Nadie me preguntó", label: "Nadie me preguntó, pero quiero presumir algo.", draft: true },
+  { icon: Tv, title: "¿Y ahora qué veo?", label: "Recomiéndame un k-drama según lo que ya vi." },
+  { icon: TulipIcon, title: "Para no olvidar", label: "Recuérdame un momento bonito que ya te haya contado." },
 ];
 
 // Frases en primera persona que suenan a un día gris. Solo cuenta lo que ella
@@ -277,6 +293,7 @@ export default function Home() {
   const [collageReady, setCollageReady] = useState(false);
   const markCollageReady = useCallback(() => setCollageReady(true), []);
   const [ideasOpen, setIdeasOpen] = useState(false);
+  const [roleOpen, setRoleOpen] = useState(false);
   const [avatarUrl, setAvatarUrl] = useState(DEFAULT_AVATAR);
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [poppedHeart, setPoppedHeart] = useState<string | null>(null);
@@ -333,7 +350,7 @@ export default function Home() {
     }
   };
 
-  const createSession = async (options: { title?: string; mode?: "normal" | "nostalgia" } = {}) => {
+  const createSession = async (options: { title?: string; mode: ChatMode }) => {
     if (isStreaming) return;
     setIsLoadingSession(true);
     setError("");
@@ -359,6 +376,34 @@ export default function Home() {
     }
   };
 
+  // No queda ninguna conversación abierta: se pregunta quién escribirá la próxima.
+  const askRole = () => {
+    setMessages([]);
+    setCurrentSessionId(null);
+    setInput("");
+    setIsLoadingSession(false);
+    setRoleOpen(true);
+  };
+
+  const startAs = (role: ChatRole) => {
+    setRoleOpen(false);
+    void createSession({ mode: role });
+  };
+
+  // Deja la sugerencia escrita, con el cursor al final, para que la complete.
+  const draftSuggestion = (text: string) => {
+    if (!currentSessionId) return setRoleOpen(true);
+    setInput(`${text} `);
+    requestAnimationFrame(() => {
+      const box = textareaRef.current;
+      if (!box) return;
+      box.style.height = "auto";
+      box.style.height = `${Math.min(box.scrollHeight, 140)}px`;
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+    });
+  };
+
   useEffect(() => {
     if (!unlocked) return;
     request<{ url: string | null }>("profile/photo")
@@ -367,15 +412,15 @@ export default function Home() {
     void (async () => {
       try {
         const data = await loadSessions();
-        // Viene de un momento del Refugio: charla nueva en modo nostalgia,
+        // Viene de su Refugio o su Playlist: charla nueva como Mireya (sin preguntar),
         // con el mensaje escrito pero sin enviar para que ella decida.
         const recall = takeRecallMoment();
         if (recall) {
           const nostalgia = (recall.mode ?? "nostalgia") === "nostalgia";
-          await createSession({ title: `${nostalgia ? "Recordando" : "Platicando de"}: ${recall.title}`.slice(0, 100), mode: nostalgia ? "nostalgia" : "normal" });
+          await createSession({ title: `${nostalgia ? "Recordando" : "Platicando de"}: ${recall.title}`.slice(0, 100), mode: nostalgia ? "nostalgia" : "mireya" });
           setInput(recall.prompt ?? `Cuéntame otra vez de ${recall.title}…`);
         } else if (data[0]) await loadSession(data[0].id);
-        else await createSession();
+        else askRole();
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : "No se pudo conectar con el historial.");
         setIsLoadingSession(false);
@@ -411,7 +456,8 @@ export default function Home() {
     const question = (prompt ?? input).trim();
     // Una sugerencia (prompt) va sin las fotos elegidas.
     const attached = prompt === undefined ? photos : [];
-    if ((!question && !attached.length) || isStreaming || !currentSessionId) return;
+    if ((!question && !attached.length) || isStreaming) return;
+    if (!currentSessionId) return setRoleOpen(true);
 
     let prepared: { photo_base64: string; photo_type: string }[] = [];
     if (attached.length) {
@@ -667,7 +713,7 @@ export default function Home() {
       setSessions(remaining);
       if (session.id === currentSessionId) {
         if (remaining[0]) await loadSession(remaining[0].id);
-        else await createSession();
+        else askRole();
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "No se pudo eliminar.");
@@ -682,6 +728,9 @@ export default function Home() {
       void sendMessage();
     }
   };
+
+  const withMireya = isMireya(sessions.find((session) => session.id === currentSessionId));
+  const suggestions = withMireya ? mireyaSuggestions : guestSuggestions;
 
   const grouped = sessions.reduce<Record<string, Session[]>>((acc, session) => {
     const label = groupLabel(session.updated_at ?? session.created_at);
@@ -731,7 +780,7 @@ export default function Home() {
             </div>
 
             <button
-              onClick={() => void createSession()}
+              onClick={() => setRoleOpen(true)}
               disabled={isStreaming}
               className="flex items-center justify-center gap-2 rounded-full bg-[#522b37] px-4 py-3 text-sm font-medium text-[#fff0f3] shadow-[0_10px_20px_-10px_rgba(82,43,55,.8)] transition hover:-translate-y-0.5 hover:bg-[#3d1d27] disabled:opacity-50"
             >
@@ -802,9 +851,12 @@ export default function Home() {
                         onClick={() => void loadSession(session.id)}
                         className="min-w-0 flex-1 truncate px-2 py-2 text-left text-[13px] text-[#4a2230]"
                       >
-                        <MessageCircle
-                          className={`mr-2 inline size-3.5 ${session.id === currentSessionId ? "text-[#be4d69]" : "text-[#c98a9b]"}`}
-                        />
+                        {/* Discreto: un corazón en las de Mireya, el globito en las del invitado. */}
+                        {isMireya(session) ? (
+                          <Heart className={`mr-2 inline size-3.5 ${session.id === currentSessionId ? "text-[#be4d69]" : "text-[#c98a9b]"}`} />
+                        ) : (
+                          <MessageCircle className={`mr-2 inline size-3.5 ${session.id === currentSessionId ? "text-[#be4d69]" : "text-[#c98a9b]"}`} />
+                        )}
                         {session.title}
                       </button>
                       <button
@@ -901,17 +953,19 @@ export default function Home() {
               </div>
             ) : messages.length === 0 ? (
               <div className="mx-auto flex max-w-2xl flex-col items-center py-4 text-center sm:py-12">
-                <p className="font-hand text-xl text-[#be4d69] sm:text-2xl">bienvenida al scrapbook de</p>
+                <p className="font-hand text-xl text-[#be4d69] sm:text-2xl">{withMireya ? "qué bueno verte por aquí," : "te damos la bienvenida al scrapbook de"}</p>
                 <h2 className="font-display text-5xl font-medium italic leading-[.95] text-[#421f2b] sm:text-6xl">Mireya</h2>
                 <p className="mt-3 max-w-md text-sm leading-relaxed text-[#6e3a4a] sm:mt-4 sm:text-[15px]">
-                  Pregúntale a su biógrafo por su música, sus proyectos o sus fijaciones favoritas.
+                  {withMireya
+                    ? "Este es tu espacio. Cuéntame lo que quieras, aunque nadie te haya preguntado."
+                    : "Pregúntale a su biógrafo por su música, sus proyectos o sus fijaciones favoritas, o cuéntale algo tuyo."}
                 </p>
 
                 <div className="mt-6 grid w-full gap-2.5 text-left sm:mt-9 sm:grid-cols-2 sm:gap-3">
                   {suggestions.map((suggestion) => (
                     <button
                       key={suggestion.label}
-                      onClick={() => void sendMessage(suggestion.label)}
+                      onClick={() => (suggestion.draft ? draftSuggestion(suggestion.label) : void sendMessage(suggestion.label))}
                       className="flex items-start gap-3 rounded-[1.25rem] border border-white/80 bg-white/50 p-3.5 text-left shadow-[0_8px_20px_-14px_rgba(122,44,67,.6)] transition hover:-translate-y-0.5 hover:bg-white/80 sm:p-4"
                     >
                       <suggestion.icon size={19} strokeWidth={1.7} className="mt-0.5 shrink-0 text-[#be4d69]" />
@@ -1131,7 +1185,7 @@ export default function Home() {
                   disabled={isStreaming || !currentSessionId}
                   rows={1}
                   maxLength={2000}
-                  placeholder="Pregúntale al biógrafo sobre Mireya..."
+                  placeholder={withMireya ? "Cuéntame lo que quieras..." : "Pregúntale al biógrafo sobre Mireya..."}
                   className="max-h-36 min-h-[38px] sm:min-h-[42px] flex-1 resize-none bg-transparent px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs sm:text-sm text-[#42222b] placeholder-[#b07d8d] outline-none font-sans"
                 />
                 <button
@@ -1149,6 +1203,7 @@ export default function Home() {
       </div>
 
       {ideasOpen && <IdeasBox api={request} onClose={() => setIdeasOpen(false)} />}
+      {roleOpen && settled && <RolePicker avatarUrl={avatarUrl} onPick={startAs} onClose={() => setRoleOpen(false)} />}
       {avatarOpen && (
         <AvatarPicker api={request} current={avatarUrl} onChange={setAvatarUrl} onClose={() => setAvatarOpen(false)} />
       )}
