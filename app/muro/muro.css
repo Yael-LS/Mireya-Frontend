@@ -1,48 +1,65 @@
-/* «Nadie me preguntó»: el muro de lo que anda haciendo, mientras sucede. El azul sale de
-   los tulipanes de su fondo de pantalla. Todo cuelga de un solo hilo, en orden, y lo
-   que se lee va siempre sobre blanco: los textos sobre azul se le dificultan.
-   Todo queda dentro de .mu para no tocar el resto del sitio. */
+/* «Nadie me preguntó»: el muro de lo que anda haciendo, mientras sucede. El diseño es la
+   mezcla que hizo Mireya: cielo azul marino de papel rasgado, tarjetas de papel con cinta y
+   dibujitos, y las fotos derechas y centradas. Lo que se lee va en oscuro sobre claro: los
+   textos sobre azul se le dificultan. Todo queda dentro de .mu para no tocar el resto. */
 .mu {
-  --ink: #14303f; --soft: #3f6074; --paper: #fdfefe; --blue: #1f5f80; --sand: #e6e4df;
-  --wall: #b4cdd9; --on: #14303f; --thread: #4d7d95; --tag: #14303f; --on-tag: #fff;
+  --ink: #24384e; --soft: #3f6074; --paper: #fdfaf5; --blue: #1f4f6c; --navy: #22394f; --line: #5d7a97; --mist: #e4ebf2;
+  --wall: #f3ede3; --on: #24384e; --sky: #22394f; --strip: #d3dce7; --sand: #f3ede3;
   --hand: var(--font-caveat), "Segoe Print", cursive; --ui: var(--font-figtree), "Segoe UI", sans-serif;
   /* La misma letra del chat: sus mensajes (--say), los títulos (--title) y los detalles a mano (--hand). */
   --title: var(--font-cormorant), Georgia, serif; --size: 13.5px; --say: 400 var(--size)/1.625 var(--ui);
-  min-height: 100dvh; background: var(--wall); color: var(--on); font: var(--say); overflow-x: clip;
+  min-height: 100dvh; background: var(--wall) url(/muro/papel.png); color: var(--on); font: var(--say); overflow-x: clip;
 }
 @media (min-width: 640px) { .mu { --size: 15px; } }
-.mu.is-noche { --wall: #1d3c50; --on: #fff; --thread: #8fb3c5; --tag: #d7e5ec; --on-tag: #14303f; }
+.mu.is-noche { --wall: #2a4056; --on: #f3ede3; --sky: #182a3c; --strip: #3a526a; }
 .mu *, .mu *::before { box-sizing: border-box; }
 .mu h1, .mu h2, .mu p { margin: 0; }
 .mu button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .mu button:disabled { cursor: default; }
-.mu button:focus-visible, .mu-camara:focus-within { outline: 3px solid var(--blue); outline-offset: 2px; }
-.mu.is-noche .mu-muro button:focus-visible, .mu.is-noche .mu-cal:focus-visible { outline-color: #fff; }
+.mu button:focus-visible, .mu a:focus-visible, .mu-camara:focus-within { outline: 3px solid #7f9dbd; outline-offset: 2px; }
+.mu-papel { background-image: url(/muro/papel.png); }
 
-/* ---------- La hoja: celular en una columna; en la computadora, barra y jardín a un lado ---------- */
-.mu-hoja { padding: 26px max(16px, env(safe-area-inset-right)) max(60px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); max-width: 620px; margin: 0 auto; }
-/* En celular el lado no es caja: así la barra se queda pegada arriba en todo el muro. */
-.mu-lado { display: contents; }
-.mu-cabeza { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.mu-cabeza h1 { font: italic 500 clamp(34px, 10.6vw, 48px)/1 var(--title); white-space: nowrap; }
-.mu-cabeza p { margin-top: 4px; font: 400 18px/1 var(--hand); }
-.mu-cal { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-right: -6px; border: 0; border-radius: 50%; background: none; }
-.mu-pegada { position: sticky; top: max(10px, env(safe-area-inset-top)); z-index: 5; margin: 14px 0; }
+/* ---------- El cielo de papel rasgado ---------- */
+.mu-cielo { position: relative; height: calc(164px + env(safe-area-inset-top)); overflow: hidden; background-color: var(--sky); color: #f6f0e6; }
+.mu-titulo { position: absolute; left: 66px; top: calc(34px + env(safe-area-inset-top)); }
+.mu-titulo h1 { font: italic 500 clamp(27px, 8.7vw, 40px)/1 var(--title); white-space: nowrap; }
+.mu .mu-titulo p { margin-top: 6px; font: 400 19px/1 var(--hand); }
+.mu-cal { position: absolute; right: 8px; top: calc(28px + env(safe-area-inset-top)); display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; }
+.mu-ramo { position: absolute; left: -24px; bottom: -8px; width: 96px; max-width: none; }
+.mu-ramo.is-der { left: auto; right: -24px; bottom: -14px; width: 74px; transform: scaleX(-1); }
+.mu-rasgado { position: absolute; left: 0; bottom: -1px; width: 100%; min-width: 1440px; fill: var(--wall); }
+.mu-rasgado .is-orilla { fill: #fdfaf5; fill-opacity: .55; transform: translateY(-5px); }
+.mu-chispa { position: absolute; fill: none; stroke: var(--line); stroke-width: 1.5; stroke-linejoin: round; }
+.mu-cielo .mu-chispa { stroke: #dfe7ef; }
+.mu-cielo .is-1 { left: 76%; top: 20px; }
+.mu-cielo .is-2 { left: 81%; top: 86px; }
+.mu-cielo .is-3 { left: 36px; top: 20px; }
+
+/* ---------- La hoja: celular en una columna; en la computadora, el jardín a un lado ---------- */
+.mu-hoja { max-width: 640px; margin: 0 auto; padding: 0 max(16px, env(safe-area-inset-right)) max(60px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+.mu-columna { min-width: 0; }
+.mu-pegada { position: sticky; top: max(12px, env(safe-area-inset-top)); z-index: 5; margin: -40px 0 10px; }
 @media (min-width: 1024px) {
-  .mu-hoja { display: grid; grid-template-columns: 420px minmax(0, 1fr); max-width: none; padding: 0; }
-  .mu-lado { --on: var(--ink); --wall: var(--sand); display: block; position: sticky; top: 0; height: 100dvh; overflow-y: auto; scrollbar-width: thin; padding: 40px 32px; background: var(--sand); color: var(--ink); }
-  .mu-pegada { position: static; margin: 20px 0 26px; }
-  .mu-muro { padding: 30px 48px 60px; }
-  .mu-muro > * { max-width: 720px; margin-left: auto; margin-right: auto; }
+  .mu-cielo { height: 210px; text-align: center; }
+  .mu-titulo { position: static; padding-top: 44px; }
+  .mu-titulo h1 { font-size: 58px; }
+  .mu-ramo { left: 60px; bottom: -20px; width: 150px; }
+  .mu-ramo.is-der { right: 70px; bottom: -40px; width: 140px; }
+  .mu-cielo .is-1 { left: 20%; top: 60px; }
+  .mu-cielo .is-2 { left: 25%; top: 120px; }
+  .mu-cielo .is-3 { left: 77%; top: 50px; }
+  .mu-hoja { display: flex; justify-content: center; gap: 56px; max-width: none; padding: 0 40px 60px; }
+  .mu-lado-jardin { flex: none; width: 340px; position: sticky; top: 0; align-self: flex-start; padding-top: 34px; }
+  .mu-columna { flex: 0 1 640px; }
 }
 
-/* ---------- ¿Qué andas haciendo? ---------- */
-.mu-barra { padding: 8px; border-radius: 30px; background: var(--paper); color: var(--ink); box-shadow: 0 0 0 1px rgba(31, 66, 89, .2), 0 12px 22px -12px rgba(15, 40, 58, .6); }
+/* ---------- Deja algo por aquí ---------- */
+.mu-barra { padding: 8px; border-radius: 30px; background: #fbf6ee; color: var(--ink); box-shadow: 0 0 0 1px rgba(31, 66, 89, .2), 0 12px 22px -12px rgba(15, 40, 58, .6); }
 .mu-barra-fila { display: flex; align-items: flex-end; gap: 4px; }
 .mu-barra textarea { flex: 1; min-width: 0; padding: 11px 8px; border: 0; outline: 0; resize: none; background: none; color: var(--ink); font: var(--say); scrollbar-width: none; }
 .mu-barra textarea::placeholder { color: #557284; opacity: 1; }
 .mu-barra:focus-within { box-shadow: 0 0 0 2px var(--blue), 0 12px 22px -12px rgba(15, 40, 58, .6); }
-.mu-camara, .mu-subir { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; }
+.mu-camara, .mu-subir { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; }
 .mu-camara { position: relative; background: #dce9ef; color: var(--ink); cursor: pointer; }
 .mu-camara input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 0; }
 .mu-camara.is-off { opacity: .5; }
@@ -57,40 +74,97 @@
 .mu-barra-aviso.is-error { color: #9b2c3f; }
 
 .mu-texto { font: var(--say); white-space: pre-wrap; overflow-wrap: anywhere; }
+.mu-barra-extra { display: flex; align-items: center; gap: 10px; margin: 2px 2px 8px; padding: 6px 2px 6px 8px; border-radius: 20px; background: var(--mist); }
+.mu-barra-extra button { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; }
+.mu-barra-extra .mu-portada { width: 40px; height: 40px; }
 
-/* ---------- El hilo: una sola columna, en orden ---------- */
-.mu-muro { min-width: 0; }
-.mu-orden { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 2px; border: 0; background: none; }
-.mu .mu-orden { font-weight: 600; font-size: 14px; }
-.mu-orden:disabled { opacity: .6; }
-.mu-hilo { position: relative; }
-.mu-hilo::before { content: ""; position: absolute; left: 21px; top: 14px; bottom: 0; width: 2px; background: var(--thread); }
-.mu-hilo section { position: relative; padding-bottom: 18px; scroll-margin-top: 68px; }
-/* La etiqueta del día acompaña mientras se recorre; su franja lisa evita que tape textos a medias. */
-.mu-hilo h2 { position: sticky; top: calc(max(10px, env(safe-area-inset-top)) + 58px); z-index: 2; margin: 0 -4px 6px; padding: 12px 4px 8px; background: var(--wall); }
-.mu-hilo h2 span { display: flex; align-items: center; gap: 8px; width: fit-content; padding: 4px 18px 4px 7px; border-radius: 22px; background: var(--tag); color: var(--on-tag); font: 400 24px/1.2 var(--hand); }
-.mu-hilo h2 img { width: 30px; height: 31px; }
-.mu-nudo { position: relative; padding: 0 0 14px 44px; }
-.mu-nudo::before { content: ""; position: absolute; left: 15px; top: 17px; width: 14px; height: 14px; border-radius: 50%; border: 3px solid var(--thread); background: #fff; }
-.mu-cosa { display: flex; flex-direction: column; gap: 12px; width: 100%; padding: 14px; border: 0; border-radius: 16px; background: #fff; text-align: left; }
-.mu .mu-cosa { color: var(--ink); }
-.mu-dicho { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+/* ---------- La tira: fotos, canción, serie, enlace y favoritas ---------- */
+.mu-tira { display: flex; width: fit-content; max-width: 100%; margin: 0 auto 10px; overflow: hidden; border-radius: 16px; background: var(--strip); color: var(--on); }
+.mu-tira > * { display: grid; place-items: center; width: 58px; height: 44px; min-width: 0; padding: 0; border: 0; background: none; cursor: pointer; }
+.mu-tira > * + * { border-left: 1px solid rgba(93, 122, 151, .35); }
+.mu .mu-tira .is-on { background: #7f9dbd; color: var(--ink); }
+.mu .mu-tira button:focus-visible { outline-offset: -3px; }
+.mu-tira .is-on[aria-pressed] svg { fill: currentColor; }
+.mu-buscador { margin-bottom: 14px; padding: 12px; border-radius: 18px; background: var(--paper); color: var(--ink); box-shadow: 0 6px 18px -6px rgba(36, 56, 78, .45); }
+/* A 16px el iPhone no acerca la página al escribir. */
+.mu-buscador input { width: 100%; min-width: 0; height: 46px; padding: 0 16px; border: 1.5px solid #8fa7be; border-radius: 23px; background: #fff; color: var(--ink); font: 400 16px/1.2 var(--ui); }
+.mu-buscador input:focus { outline: 2px solid var(--blue); outline-offset: 0; }
+.mu-buscador input::placeholder { color: #557284; opacity: 1; }
+.mu .mu-buscador p { padding: 12px 6px 2px; }
+.mu-busca-fila { display: flex; gap: 8px; }
+.mu .mu-poner { flex: none; min-height: 46px; padding: 0 18px; border: 0; border-radius: 23px; background: var(--navy); color: #fff; font-weight: 600; }
+.mu-poner:disabled { opacity: .5; }
+.mu-buscador ul { max-height: 46dvh; margin: 8px 0 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+.mu-buscador li button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 7px 4px; border: 0; border-radius: 10px; background: none; text-align: left; }
+.mu-buscador li button:hover { background: var(--mist); }
+.mu-portada { flex: none; display: grid; place-items: center; width: 48px; height: 48px; overflow: hidden; border-radius: 8px; background: var(--navy); color: #fff; }
+.mu-portada img { width: 100%; height: 100%; object-fit: cover; }
+.mu-buscador .mu-portada.is-series { width: 40px; height: 58px; }
+.mu-extra-dice { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.mu-extra-dice b, .mu-extra-dice > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.mu-extra-dice b { font: 600 15px/1.3 var(--ui); }
+.mu-extra-dice > span { font: 400 13.5px/1.4 var(--ui); }
+.mu-barra-extra .mu-extra-dice > * { -webkit-line-clamp: 1; }
+
+/* ---------- Los días y sus tarjetas ---------- */
+.mu-seccion { position: relative; padding-bottom: 10px; scroll-margin-top: 80px; }
+.mu .mu-seccion h2 { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 14px; font: 400 25px/1.1 var(--hand); }
+.mu-seccion h2::after { content: ""; flex: 1; border-top: 1.5px dashed var(--line); opacity: .55; }
+.mu-seccion h2 img { width: 26px; height: 27px; }
+.mu .mu-favoritas { margin-top: 6px; font: 400 27px/1.2 var(--hand); text-align: center; }
+.mu-cosa { position: relative; margin-bottom: 20px; padding: 0 14px 2px; border-radius: 18px 14px 20px 15px / 15px 19px 14px 20px; background-color: var(--paper); color: var(--ink); box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .75), 0 3px 10px -3px rgba(36, 56, 78, .3); }
+.mu-cosa.is-azul { background-color: #d3dfea; }
+.mu-cosa.is-durazno { background-color: #efdfd4; }
+.mu-dicho { position: relative; padding: 6px 0 12px; }
+.mu-dicho.sin-texto { padding-bottom: 4px; }
+.mu-cosa-alto { position: relative; z-index: 1; display: flex; align-items: center; height: 40px; margin-right: -12px; }
 .mu-cosa time { font: 600 15px/1.3 var(--ui); color: var(--blue); }
+.mu .mu-cosa-alto button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--line); }
+.mu-cosa-alto button.is-on svg { fill: #7f9dbd; }
+.mu .mu-cosa-alto .mu-mas { margin-left: auto; color: var(--ink); }
 .mu-detalle time { font-size: 14px; font-weight: 600; color: var(--blue); }
 .mu-cosa .mu-texto { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 14; overflow: hidden; }
-/* Las fotos tienen forma fija: el muro no brinca mientras cargan. */
+/* La cinta de cuadritos. */
+.mu-cinta { position: absolute; z-index: 1; width: 66px; height: 23px; clip-path: polygon(0 0, 4% 14%, 0 28%, 4% 42%, 0 56%, 4% 70%, 0 84%, 3% 100%, 97% 100%, 100% 86%, 96% 72%, 100% 58%, 96% 44%, 100% 30%, 96% 16%, 100% 0); background: repeating-linear-gradient(0deg, rgba(112, 140, 172, .42) 0 6px, transparent 6px 12px), repeating-linear-gradient(90deg, rgba(112, 140, 172, .42) 0 6px, transparent 6px 12px), #e9eef4; pointer-events: none; }
+.mu-cinta.kraft { background: #e2d2bd; }
+.is-durazno > .mu-cinta { left: -12px; top: -12px; transform: rotate(-24deg); }
+.is-azul > .mu-cinta { right: 44px; top: -13px; width: 78px; transform: rotate(3deg); }
+.mu-marco .mu-cinta { left: 50%; top: -14px; width: 92px; height: 28px; margin-left: -46px; transform: rotate(-3deg); }
+/* Las fotos van derechas y centradas, con forma fija: el muro no brinca mientras cargan. */
+.mu-marco { position: relative; display: block; width: 100%; margin: 2px 0 14px; padding: 6px; border: 0; border-radius: 6px; background: #fff; box-shadow: 0 3px 9px -2px rgba(36, 56, 78, .4); }
 .mu-fotos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
-.mu-fotos > * { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: #dce9ef; }
+.mu-fotos > * { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 3px; background: #dce9ef; }
 .mu-fotos.is-1 { grid-template-columns: minmax(0, 1fr); }
-.mu-fotos.is-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-@media (min-width: 1024px) {
-  .mu-hilo section { scroll-margin-top: 0; }
-  .mu-hilo h2 { top: 0; }
-  .mu-cosa.is-lado { flex-direction: row; }
-  .mu-cosa.is-lado .mu-dicho { flex: 1; }
-  .mu-cosa.is-lado .mu-fotos { flex: 0 0 46%; }
-  .mu-cosa:not(.is-lado) .mu-fotos.is-1 > * { aspect-ratio: 4 / 3; }
-}
+.mu-fotos.is-1 > * { aspect-ratio: 4 / 3; object-position: 50% 30%; }
+.mu-fotos.is-3 > :first-child { grid-column: 1 / -1; aspect-ratio: 16 / 9; }
+/* Lo que acompaña: canción, serie o enlace. */
+.mu-extra { display: flex; align-items: center; gap: 12px; width: 100%; margin-bottom: 14px; padding: 10px; border-radius: 14px; background: var(--mist); color: var(--ink); text-decoration: none; }
+.mu-extra .mu-portada { width: 60px; height: 60px; }
+.mu-extra .mu-portada.is-series { width: 72px; height: 106px; }
+.mu-extra .mu-portada.is-link { width: 44px; height: 44px; border-radius: 50%; }
+.mu .mu-play { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: var(--navy); color: #fff; }
+.mu-sonando { display: block; width: 100%; margin-bottom: 14px; border: 0; border-radius: 14px; }
+
+/* Los dibujitos: cada uno guarda su lugar para no encimarse con lo escrito. */
+.mu-dibujo { position: absolute; pointer-events: none; }
+.mu-dibujo svg { display: block; fill: none; stroke: var(--line); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.con-corazon .mu-texto, .con-brillos .mu-texto, .con-mono .mu-texto, .con-tulipan .mu-texto { max-width: calc(100% - 88px); }
+.con-corazon, .con-brillos, .con-mono { min-height: 92px; }
+.con-gato { min-height: 106px; }
+.con-gato .mu-texto { max-width: calc(100% - 128px); }
+.con-tulipan { min-height: 166px; }
+.mu-dibujo.is-corazon { right: 10px; top: 46px; width: 34px; }
+.mu-dibujo.is-corazon > svg:first-child { transform: rotate(8deg); }
+.mu-dibujo.is-mono { right: 4px; top: 44px; width: 58px; }
+.mu-dibujo.is-brillos { right: 12px; top: 46px; width: 24px; height: 24px; }
+.mu-dibujo.is-brillos .mu-chispa:first-child { position: static; }
+.mu-dibujo.is-gato { right: 0; bottom: 10px; width: 116px; }
+.mu-dibujo.is-tulipan { right: -6px; bottom: -2px; width: 82px; }
+.mu-dibujo.is-tulipan img { display: block; width: 100%; }
+.mu-dibujo .mu-chispa.is-a { right: calc(100% + 10px); top: -2px; }
+.mu-dibujo .mu-chispa.is-b { right: calc(100% + 5px); top: 24px; }
+.mu-dibujo.is-tulipan .is-a { right: calc(100% - 6px); top: 70%; }
+.mu-dibujo.is-tulipan .is-b { right: calc(100% - 8px); top: 14%; }
 .mu-fin { height: 1px; }
 .mu-aviso { padding: 18px 4px; text-align: center; }
 .mu-aviso button { border: 0; background: none; text-decoration: underline; min-height: 44px; }
@@ -144,6 +218,16 @@
 .mu-detalle-caja { display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; }
 .mu-detalle-caja img { max-width: 100%; max-height: 66dvh; border-radius: 22px; }
 .mu-detalle .mu-texto { text-align: left; }
+.mu-detalle-caja .mu-extra, .mu-detalle-caja .mu-sonando { max-width: 420px; margin: 0; }
+.mu-detalle-caja .mu-portada img { width: 100%; height: 100%; max-height: none; border-radius: 0; }
+/* Para elegir el dibujito, se ve cada uno. */
+.mu .mu-acciones .mu-elige { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; width: 96px; min-height: 92px; padding: 10px 6px; border-radius: 18px; font-size: 13.5px; }
+.mu .mu-acciones .mu-elige[aria-pressed="true"] { box-shadow: 0 0 0 2.5px var(--blue); }
+.mu-elige .mu-dibujo.mu-dibujo { position: static; display: block; flex: none; width: 46px; height: auto; }
+.mu-elige .mu-dibujo svg { max-width: 100%; margin: 0 auto; }
+.mu-elige .mu-dibujo.is-tulipan { width: 34px; }
+.mu-elige .mu-dibujo img { max-height: none; border-radius: 0; }
+.mu-elige .mu-chispa:not(:first-child) { display: none; }
 .mu-editar { width: 100%; padding: 14px 16px; border: 0; border-radius: 18px; background: #fff; color: #1f4259; font: var(--say); box-shadow: 0 0 0 1px rgba(31, 66, 89, .35); }
 .mu-error { color: #9b2c3f; background: #fff; border-radius: 12px; padding: 6px 12px; }
 @keyframes mu-abre { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }

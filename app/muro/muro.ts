@@ -1,7 +1,24 @@
 // Lo que el muro sabe de sus cositas y de la hora. Todo va en hora de Ciudad de
 // México, igual que en el servidor: un día no cambia según el dispositivo.
 
-export type Post = { id: string; text: string; photos: string[]; photo_urls: (string | null)[]; day: string; created_at: string };
+export type Extra =
+  | { type: "song"; spotify_id: string; title: string; artist: string; cover_url: string | null }
+  | { type: "series"; tmdb_id: number; title: string; detail: string; poster_url: string | null }
+  | { type: "link"; url: string };
+export const DOODLES = ["gato", "mono", "corazon", "brillos", "tulipan", "ninguno"] as const;
+export type Doodle = (typeof DOODLES)[number];
+export type Post = {
+  id: string;
+  text: string;
+  photos: string[];
+  photo_urls: (string | null)[];
+  day: string;
+  created_at: string;
+  extra?: Extra | null;
+  favorite?: boolean;
+  /** El que ella eligió; sin elegir, sale solo. */
+  doodle?: Doodle | null;
+};
 export type Counts = Record<string, number>;
 export type Api = <T>(path: string, options?: RequestInit) => Promise<T>;
 
@@ -58,3 +75,36 @@ export function wallLight(now: number): "dia" | "noche" {
 
 /** El tulipán del día: un botoncito, entreabierto o florecido. */
 export const tulipFor = (count: number) => `/muro/tulipan-${Math.min(Math.max(count, 1), 3)}.svg`;
+
+/** Un número fijo para cada cosita: su color y su dibujito no cambian al recargar. */
+const seed = (id: string) => parseInt(id.slice(0, 8), 16) || 0;
+
+/** El dibujito que sale solo: según lo que escribió o, si no dice nada, al azar. */
+function ownDoodle(post: Post): Doodle {
+  const text = post.text.toLowerCase();
+  if (!text) return "ninguno";
+  if (/sueñ|dorm|siesta|cansad|\bgat[oi]/.test(text)) return "gato";
+  if (/\bamo\b|amor|bonit|lind[oa]|hermos|precios/.test(text)) return "corazon";
+  const few: Doodle[] = ["mono", "corazon", "brillos"];
+  // Con fotos o canción los grandes quitarían lugar.
+  const options: Doodle[] = post.photos.length || post.extra ? few : [...few, "tulipan", "tulipan"];
+  return options[seed(post.id) % options.length];
+}
+
+export const doodleOf = (post: Post): Doodle => post.doodle ?? ownDoodle(post);
+
+/** El papel de la tarjeta: crema con fotos o acompañada; si solo es texto, azul o durazno. */
+export function paperOf(post: Post): "crema" | "azul" | "durazno" {
+  if (post.photos.length || post.extra) return "crema";
+  return (seed(post.id) >> 4) % 2 ? "azul" : "durazno";
+}
+
+export const isOdd = (post: Post) => seed(post.id) % 2 === 1;
+
+export function siteOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}

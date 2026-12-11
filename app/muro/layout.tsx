@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import "./muro.css";
 
 export const metadata: Metadata = { title: "Nadie me preguntó" };
-export const viewport: Viewport = { themeColor: "#b4cdd9" };
+export const viewport: Viewport = { themeColor: "#22394f" };
 
 export default function MuroLayout({ children }: { children: ReactNode }) {
   return children;

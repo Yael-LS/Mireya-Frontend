@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowDownUp, CalendarDays } from "lucide-react";
+import { CalendarDays } from "lucide-react";
 import { SKIP_CURTAIN_KEY } from "../components/WelcomeCurtain";
+import { Chispa } from "./Adornos";
 import Barra from "./Barra";
 import { Cosita, Detalle } from "./Cosita";
 import Jardin from "./Jardin";
 import { dayLabel, dayOf, daysBefore, isYesterday, sendJson, tulipFor, wallLight } from "./muro";
-import type { Counts, Post } from "./muro";
+import type { Counts, Doodle, Post } from "./muro";
 
 type Entry = "florece" | "se-abre" | "listo";
 type Overlay = { kind: "jardin" } | { kind: "cosita"; id: string };
@@ -21,6 +22,9 @@ const MAX_BLOOM_MS = 6000;
 const FADE_MS = 600;
 // Las fotos vienen con enlaces que caducan a la hora.
 const FRESH_MS = 50 * 60_000;
+
+// La orilla rasgada del papel.
+const TORN = "M0 26L0 18L8 20L16 14L24 21L32 15L40 17L48 21L56 15L64 22L72 16L80 21L88 21L96 16L104 11L112 20L120 19L128 14L136 10L144 14L152 17L160 9L168 21L176 11L184 18L192 20L200 20L208 18L216 11L224 20L232 14L240 14L248 17L256 15L264 21L272 21L280 19L288 13L296 16L304 18L312 14L320 16L328 18L336 12L344 13L352 19L360 15L368 15L376 11L384 13L392 18L400 9L408 20L416 17L424 12L432 20L440 16L448 21L456 13L464 12L472 15L480 11L488 18L496 13L504 14L512 14L520 16L528 11L536 10L544 16L552 13L560 21L568 13L576 14L584 9L592 11L600 18L608 17L616 13L624 22L632 16L640 20L648 20L656 21L664 12L672 20L680 19L688 17L696 11L704 21L712 16L720 15L728 11L736 11L744 11L752 18L760 17L768 17L776 11L784 10L792 20L800 20L808 19L816 19L824 16L832 14L840 19L848 22L856 17L864 17L872 15L880 10L888 13L896 15L904 14L912 13L920 21L928 10L936 12L944 11L952 12L960 17L968 17L976 21L984 14L992 21L1000 21L1008 19L1016 20L1024 18L1032 21L1040 22L1048 20L1056 21L1064 17L1072 22L1080 11L1088 14L1096 20L1104 19L1112 17L1120 17L1128 20L1136 11L1144 9L1152 16L1160 16L1168 21L1176 21L1184 18L1192 19L1200 11L1208 20L1216 22L1224 10L1232 15L1240 20L1248 15L1256 22L1264 15L1272 9L1280 11L1288 13L1296 19L1304 17L1312 20L1320 12L1328 15L1336 12L1344 18L1352 19L1360 11L1368 9L1376 11L1384 12L1392 11L1400 12L1408 19L1416 15L1424 17L1432 22L1440 22L1440 26Z";
 
 class LockedError extends Error {}
 
@@ -43,7 +47,9 @@ export default function MuroPage() {
   const [now, setNow] = useState(0);
   const [wide, setWide] = useState(false);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
-  const [oldestFirst, setOldestFirst] = useState(false);
+  // Lo guardado con la estrella, mientras solo se ve eso.
+  const [favorites, setFavorites] = useState<Post[] | null>(null);
+  const [loadingFavorites, setLoadingFavorites] = useState(false);
   const [traveling, setTraveling] = useState<string | null>(null);
 
   const postsRef = useRef<Post[]>([]);
@@ -151,6 +157,7 @@ export default function MuroPage() {
       setNow(Date.now());
       if (!oldest || Date.now() - loadedAt.current < FRESH_MS) return;
       loadedAt.current = Date.now();
+      setFavorites(null);
       api<{ posts: Post[] }>(page({ since: oldest.day }))
         .then((wall) => setPosts((current) => merge(current ?? [], wall.posts)))
         .catch(() => (loadedAt.current = 0));
@@ -207,6 +214,7 @@ export default function MuroPage() {
   const travel = async (day: string) => {
     if (traveling) return;
     hide();
+    setFavorites(null);
     setTraveling(dayLabel(day, today));
     setError("");
     try {
@@ -234,32 +242,29 @@ export default function MuroPage() {
     if (days.length) void travel(days[Math.floor(Math.random() * days.length)]);
   };
 
-  // ---------- Darle la vuelta al hilo ----------
+  // ---------- Solo las favoritas ----------
 
-  const [turning, setTurning] = useState(false);
-
-  const turn = async () => {
-    if (oldestFirst) return setOldestFirst(false);
-    const first = Object.keys(counts).sort()[0];
-    setTurning(true);
+  const toggleFavorites = async () => {
+    if (favorites) return setFavorites(null);
+    setFavorites([]);
+    setLoadingFavorites(true);
     setError("");
     try {
-      // Para empezar por lo primero hay que tenerlo todo.
-      let pending = more && Boolean(first);
-      let cursor = postsRef.current.at(-1);
-      while (pending && cursor) {
-        const wall = await api<{ posts: Post[] }>(page({ since: first, before: cursor.created_at }));
-        setPosts((current) => merge(current ?? [], wall.posts));
-        cursor = wall.posts.at(-1);
-        // Supabase entrega a lo más mil por tanda.
-        pending = wall.posts.length >= 1000;
+      let all: Post[] = [];
+      let pending = true;
+      while (pending) {
+        const oldest = all.at(-1);
+        const wall = await api<{ posts: Post[]; more: boolean }>(page({ favorites: "true", limit: "100", ...(oldest && { before: oldest.created_at }) }));
+        all = [...all, ...wall.posts];
+        pending = wall.more && wall.posts.length > 0;
       }
-      setMore(false);
-      setOldestFirst(true);
+      // Si ya se salió de favoritas mientras cargaba, no se regresa sola.
+      setFavorites((current) => current && all);
     } catch (cause) {
-      if (!(cause instanceof LockedError)) setError("No pude darle la vuelta. Intenta otra vez.");
+      setFavorites(null);
+      if (!(cause instanceof LockedError)) setError("No pude traer tus favoritas. Intenta otra vez.");
     } finally {
-      setTurning(false);
+      setLoadingFavorites(false);
     }
   };
 
@@ -273,19 +278,37 @@ export default function MuroPage() {
     setPosts((current) => merge(current ?? [], [post]));
     bump(post.day, 1);
     // Que siempre vea llegar lo que acaba de subir.
-    setOldestFirst(false);
+    setFavorites(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const saveText = async (post: Post, text: string) => {
-    const updated = await api<Post>(`muro/${post.id}`, sendJson("PATCH", { text }));
-    setPosts((current) => merge(current ?? [], [updated]));
+  const put = (id: string, fresh: Partial<Post>) => {
+    const swap = (current: Post[] | null) => current && current.map((item) => (item.id === id ? { ...item, ...fresh } : item));
+    setPosts(swap);
+    setFavorites(swap);
+  };
+
+  const change = async (post: Post, changes: { text?: string; favorite?: boolean; doodle?: Doodle }) =>
+    put(post.id, await api<Post>(`muro/${post.id}`, sendJson("PATCH", changes)));
+
+  // La estrella responde al toque; si no se pudo guardar, regresa a como estaba.
+  const star = async (post: Post) => {
+    put(post.id, { favorite: !post.favorite });
+    setError("");
+    try {
+      await change(post, { favorite: !post.favorite });
+    } catch (cause) {
+      put(post.id, { favorite: post.favorite });
+      if (!(cause instanceof LockedError)) setError("No pude guardar la estrella. Intenta otra vez.");
+    }
   };
 
   const remove = async (post: Post) => {
     await api(`muro/${post.id}`, { method: "DELETE" });
     hide();
-    setPosts((current) => (current ?? []).filter((item) => item.id !== post.id));
+    const without = (current: Post[] | null) => current && current.filter((item) => item.id !== post.id);
+    setPosts(without);
+    setFavorites(without);
     bump(post.day, -1);
   };
 
@@ -293,13 +316,12 @@ export default function MuroPage() {
 
   const sections = useMemo(() => {
     const days = new Map<string, Post[]>();
-    const ordered = oldestFirst ? [...(posts ?? [])].reverse() : (posts ?? []);
-    for (const post of ordered) days.set(post.day, [...(days.get(post.day) ?? []), post]);
+    for (const post of favorites ?? posts ?? []) days.set(post.day, [...(days.get(post.day) ?? []), post]);
     return [...days];
-  }, [posts, oldestFirst]);
+  }, [posts, favorites]);
 
   const light = now ? wallLight(now) : "dia";
-  const opened = overlay?.kind === "cosita" ? posts?.find((post) => post.id === overlay.id) : undefined;
+  const opened = overlay?.kind === "cosita" ? (favorites ?? posts)?.find((post) => post.id === overlay.id) : undefined;
   const titleOf = (day: string) => {
     const label = dayLabel(day, today);
     return day === today ? `Hoy, ${label}` : isYesterday(day, today) ? `Ayer, ${label}` : label;
@@ -307,35 +329,42 @@ export default function MuroPage() {
 
   return (
     <main className={`mu is-${light}`}>
+      <header className="mu-cielo mu-papel">
+        {/* eslint-disable @next/next/no-img-element */}
+        <img src="/muro/ramo.svg" alt="" className="mu-ramo" />
+        <img src={wide ? "/muro/ramo.svg" : "/muro/flor.svg"} alt="" className="mu-ramo is-der" />
+        {/* eslint-enable @next/next/no-img-element */}
+        <Chispa size={17} className="is-1" />
+        <Chispa size={13} className="is-2" />
+        <Chispa size={12} className="is-3" />
+        <div className="mu-titulo">
+          <h1>Nadie me preguntó</h1>
+          <p>mi vida, mientras sucede ♡</p>
+        </div>
+        {!wide && (
+          <button type="button" className="mu-cal" onClick={() => show({ kind: "jardin" })} aria-label="Ver el jardín del mes">
+            <CalendarDays size={25} strokeWidth={1.7} />
+          </button>
+        )}
+        <svg className="mu-rasgado" aria-hidden="true" width="1440" height="26" viewBox="0 0 1440 26" preserveAspectRatio="none">
+          <path d={TORN} className="is-orilla" />
+          <path d={TORN} />
+        </svg>
+      </header>
       <div className="mu-hoja">
-        <div className="mu-lado">
-          <header className="mu-cabeza">
-            <div>
-              <h1>Nadie me preguntó</h1>
-              <p>mi vida, mientras sucede</p>
-            </div>
-            {!wide && (
-              <button type="button" className="mu-cal" onClick={() => show({ kind: "jardin" })} aria-label="Ver el jardín del mes">
-                <CalendarDays size={25} strokeWidth={1.7} />
+        {wide && (
+          <aside className="mu-lado-jardin">
+            <Jardin counts={counts} today={today} onPick={(day) => void travel(day)} />
+            {Object.keys(counts).length > 1 && (
+              <button type="button" className="mu-boton" onClick={anyDay}>
+                Un día al azar
               </button>
             )}
-          </header>
-          <div className="mu-pegada">
-            <Barra api={api} onPosted={posted} />
-          </div>
-          {wide && (
-            <div className="mu-lado-jardin">
-              <Jardin counts={counts} today={today} onPick={(day) => void travel(day)} />
-              {Object.keys(counts).length > 1 && (
-                <button type="button" className="mu-boton" onClick={anyDay}>
-                  Un día al azar
-                </button>
-              )}
-            </div>
-          )}
-        </div>
+          </aside>
+        )}
 
-        <div className="mu-muro">
+        <div className="mu-columna">
+          <Barra api={api} onPosted={posted} onlyFavorites={favorites !== null} onFavorites={() => void toggleFavorites()} />
           {error && (
             <p className="mu-aviso" role="alert">
               {error}{" "}
@@ -354,31 +383,25 @@ export default function MuroPage() {
               <p>Aquí todavía no hay nada. Nadie ha preguntado, así que empieza con lo que sea.</p>
             </div>
           )}
-          {sections.length > 0 && (
+          {favorites && (
             <>
-              <button type="button" className="mu-orden" onClick={() => void turn()} disabled={turning}>
-                <ArrowDownUp size={18} aria-hidden="true" />
-                {oldestFirst ? "Lo primero arriba" : "Lo más nuevo arriba"}
-              </button>
-              <div className="mu-hilo">
-                {sections.map(([day, all]) => (
-                  <section key={day} id={`dia-${day}`}>
-                    <h2>
-                      <span>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={tulipFor(counts[day] ?? all.length)} alt="" />
-                        {titleOf(day)}
-                      </span>
-                    </h2>
-                    {all.map((post) => (
-                      <Cosita key={post.id} post={post} now={now} onOpen={() => show({ kind: "cosita", id: post.id })} />
-                    ))}
-                  </section>
-                ))}
-              </div>
+              <h2 className="mu-favoritas">mis favoritas</h2>
+              {!favorites.length && <p className="mu-aviso">{loadingFavorites ? "Buscándolas…" : "Toca la estrella de algo y lo guardo aquí."}</p>}
             </>
           )}
-          {more && posts && <div ref={sentinel} key={posts.length} className="mu-fin" />}
+          {sections.map(([day, all]) => (
+            <section key={day} id={`dia-${day}`} className="mu-seccion">
+              <h2>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={tulipFor(counts[day] ?? all.length)} alt="" />
+                {titleOf(day)}
+              </h2>
+              {all.map((post) => (
+                <Cosita key={post.id} post={post} now={now} onOpen={() => show({ kind: "cosita", id: post.id })} onStar={() => void star(post)} />
+              ))}
+            </section>
+          ))}
+          {more && posts && !favorites && <div ref={sentinel} key={posts.length} className="mu-fin" />}
         </div>
       </div>
 
@@ -400,7 +423,7 @@ export default function MuroPage() {
           </div>
         </div>
       )}
-      {opened && <Detalle key={opened.id} post={opened} today={today} onClose={hide} onSave={(text) => saveText(opened, text)} onDelete={() => remove(opened)} />}
+      {opened && <Detalle key={opened.id} post={opened} today={today} onClose={hide} onSave={(text) => change(opened, { text })} onDoodle={(doodle) => change(opened, { doodle })} onDelete={() => remove(opened)} />}
       {entry !== "listo" && (
         <div className={`mu-viaje mu-entrada ${entry === "se-abre" ? "is-fuera" : ""}`} role="status">
           {/* eslint-disable-next-line @next/next/no-img-element */}
