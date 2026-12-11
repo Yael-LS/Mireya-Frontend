@@ -72,7 +72,7 @@ export function intoColumns(posts: Post[], columns: number): Post[][] {
   for (const post of posts) {
     const shortest = heights.indexOf(Math.min(...heights));
     out[shortest].push(post);
-    heights[shortest] += 60 + Math.min(260, Math.ceil(post.text.length / 16) * 28) + (post.photos.length ? 210 : 0);
+    heights[shortest] += 60 + Math.min(260, Math.ceil(post.text.length / 20) * 22) + (post.photos.length ? 210 : 0);
   }
   return out;
 }
