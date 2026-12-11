@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { CSSProperties } from "react";
-import { MAX_TEXT, ago, clock, dayLabel, noteTone } from "./muro";
+import { MAX_TEXT, ago, clock, dayLabel } from "./muro";
 import type { Post } from "./muro";
 
 function Photos({ post }: { post: Post }) {
@@ -11,63 +11,24 @@ function Photos({ post }: { post: Post }) {
     <span className={`mu-fotos is-${n}`}>
       {post.photo_urls.map((url, index) =>
         // eslint-disable-next-line @next/next/no-img-element
-        url ? <img key={index} src={url} alt="" loading="lazy" /> : <span key={index} className="mu-sin-foto" />
+        url ? <img key={index} src={url} alt={post.text ? "" : "Foto"} loading="lazy" /> : <span key={index} className="mu-sin-foto" />
       )}
     </span>
   );
 }
 
-// Lo que cuelga en el muro: las fotos, enmarcadas; lo escrito, en una notita del color de su hora.
+// Una cosita colgada del hilo: su hora, lo que escribió y sus fotos, siempre sobre blanco.
 export function Cosita({ post, now, onOpen }: { post: Post; now: number; onOpen: () => void }) {
-  const time = <time dateTime={post.created_at}>{ago(post.created_at, now)}</time>;
-  if (!post.photos.length)
-    return (
-      <button type="button" className={`mu-cosa mu-nota is-${noteTone(post.created_at)}`} onClick={onOpen}>
-        <span className="mu-texto">{post.text}</span>
-        {time}
-      </button>
-    );
   return (
-    <button type="button" className="mu-cosa mu-cuadro" onClick={onOpen} aria-label={post.text || `Foto de las ${clock(post.created_at)}`}>
-      <svg className="mu-hilo" viewBox="0 0 70 17" aria-hidden="true">
-        <path d="M4 17L35 4L66 17" />
-        <circle cx="35" cy="4" r="3.2" />
-      </svg>
-      <span className="mu-marco">
-        <Photos post={post} />
-        <span className="mu-pie">
+    <div className="mu-nudo">
+      <button type="button" className={`mu-cosa ${post.text && post.photos.length === 1 ? "is-lado" : ""}`} onClick={onOpen}>
+        <span className="mu-dicho">
+          <time dateTime={post.created_at}>{ago(post.created_at, now)}</time>
           {post.text && <span className="mu-texto">{post.text}</span>}
-          {time}
         </span>
-      </span>
-    </button>
-  );
-}
-
-// Lo último que subió, en grande.
-export function Ultimo({ post, now, today, onOpen }: { post: Post; now: number; today: string; onOpen: () => void }) {
-  const [tallId, setTallId] = useState("");
-  const alone = post.photos.length === 1;
-  const side = alone && tallId === post.id && post.text !== "" && post.text.length < 260;
-  return (
-    <button type="button" id={`dia-${post.day}`} className={`mu-ultimo ${side ? "is-lado" : ""} ${post.photos.length ? "" : "is-texto"}`} onClick={onOpen}>
-      {post.photos.length > 0 && (
-        <span className="mu-ultimo-fotos">
-          {post.photo_urls.map((url, index) =>
-            url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img key={url} src={url} alt="" onLoad={({ currentTarget: image }) => image.naturalHeight > image.naturalWidth * 1.25 && setTallId(post.id)} />
-            ) : (
-              <span key={index} className="mu-sin-foto" />
-            )
-          )}
-        </span>
-      )}
-      <span className="mu-ultimo-pie">
-        <time dateTime={post.created_at}>{post.day === today ? ago(post.created_at, now) : `${dayLabel(post.day, today)}, ${clock(post.created_at)}`}</time>
-        {post.text && <span className="mu-texto">{post.text}</span>}
-      </span>
-    </button>
+        {post.photos.length > 0 && <Photos post={post} />}
+      </button>
+    </div>
   );
 }
 
@@ -93,7 +54,7 @@ export function Detalle({ post, today, onClose, onSave, onDelete }: DetailProps)
 
   return (
     <div
-      className={`mu-capa mu-detalle is-${noteTone(post.created_at)}`}
+      className="mu-capa mu-detalle"
       role="dialog"
       aria-modal="true"
       aria-label="Lo que subiste"

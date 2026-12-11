@@ -50,29 +50,11 @@ export function ago(iso: string, now: number): string {
   return clock(iso);
 }
 
-/** El muro vive a la misma hora que ella. */
-export function wallLight(now: number): "dia" | "tarde" | "noche" {
+/** De noche el muro se oscurece; lo que ella sube se lee igual, sobre blanco. */
+export function wallLight(now: number): "dia" | "noche" {
   const hour = hourOf(now);
-  return hour >= 20 || hour < 6 ? "noche" : hour >= 18 ? "tarde" : "dia";
-}
-
-/** El color de cada notita sale de la hora en que la subió. */
-export function noteTone(iso: string): string {
-  const hour = hourOf(new Date(iso).getTime());
-  return hour >= 20 || hour < 6 ? "noche" : hour < 12 ? "manana" : hour < 17 ? "mediodia" : "atardecer";
+  return hour >= 20 || hour < 6 ? "noche" : "dia";
 }
 
 /** El tulipán del día: un botoncito, entreabierto o florecido. */
 export const tulipFor = (count: number) => `/muro/tulipan-${Math.min(Math.max(count, 1), 3)}.svg`;
-
-/** Reparte en columnas cuidando que queden parejas; lo más nuevo siempre arriba. */
-export function intoColumns(posts: Post[], columns: number): Post[][] {
-  const out: Post[][] = Array.from({ length: Math.max(1, Math.min(columns, posts.length)) }, () => []);
-  const heights = out.map(() => 0);
-  for (const post of posts) {
-    const shortest = heights.indexOf(Math.min(...heights));
-    out[shortest].push(post);
-    heights[shortest] += 60 + Math.min(260, Math.ceil(post.text.length / 20) * 22) + (post.photos.length ? 210 : 0);
-  }
-  return out;
-}

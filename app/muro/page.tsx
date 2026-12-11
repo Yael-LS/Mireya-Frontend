@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CalendarDays } from "lucide-react";
+import { ArrowDownUp, CalendarDays } from "lucide-react";
 import { SKIP_CURTAIN_KEY } from "../components/WelcomeCurtain";
 import Barra from "./Barra";
-import { Cosita, Detalle, Ultimo } from "./Cosita";
+import { Cosita, Detalle } from "./Cosita";
 import Jardin from "./Jardin";
-import { dayLabel, dayOf, daysBefore, intoColumns, isYesterday, sendJson, tulipFor, wallLight } from "./muro";
+import { dayLabel, dayOf, daysBefore, isYesterday, sendJson, tulipFor, wallLight } from "./muro";
 import type { Counts, Post } from "./muro";
 
 type Entry = "florece" | "se-abre" | "listo";
@@ -43,6 +43,7 @@ export default function MuroPage() {
   const [now, setNow] = useState(0);
   const [wide, setWide] = useState(false);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
+  const [oldestFirst, setOldestFirst] = useState(false);
   const [traveling, setTraveling] = useState<string | null>(null);
 
   const postsRef = useRef<Post[]>([]);
@@ -233,6 +234,35 @@ export default function MuroPage() {
     if (days.length) void travel(days[Math.floor(Math.random() * days.length)]);
   };
 
+  // ---------- Darle la vuelta al hilo ----------
+
+  const [turning, setTurning] = useState(false);
+
+  const turn = async () => {
+    if (oldestFirst) return setOldestFirst(false);
+    const first = Object.keys(counts).sort()[0];
+    setTurning(true);
+    setError("");
+    try {
+      // Para empezar por lo primero hay que tenerlo todo.
+      let pending = more && Boolean(first);
+      let cursor = postsRef.current.at(-1);
+      while (pending && cursor) {
+        const wall = await api<{ posts: Post[] }>(page({ since: first, before: cursor.created_at }));
+        setPosts((current) => merge(current ?? [], wall.posts));
+        cursor = wall.posts.at(-1);
+        // Supabase entrega a lo más mil por tanda.
+        pending = wall.posts.length >= 1000;
+      }
+      setMore(false);
+      setOldestFirst(true);
+    } catch (cause) {
+      if (!(cause instanceof LockedError)) setError("No pude darle la vuelta. Intenta otra vez.");
+    } finally {
+      setTurning(false);
+    }
+  };
+
   // ---------- Subir, cambiar y quitar ----------
 
   const bump = (day: string, by: number) =>
@@ -242,6 +272,8 @@ export default function MuroPage() {
     setNow(Date.now());
     setPosts((current) => merge(current ?? [], [post]));
     bump(post.day, 1);
+    // Que siempre vea llegar lo que acaba de subir.
+    setOldestFirst(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -261,17 +293,16 @@ export default function MuroPage() {
 
   const sections = useMemo(() => {
     const days = new Map<string, Post[]>();
-    for (const post of posts ?? []) days.set(post.day, [...(days.get(post.day) ?? []), post]);
-    return [...days].map(([day, all], index) => ({ day, all, rest: index ? all : all.slice(1), first: index === 0 }));
-  }, [posts]);
+    const ordered = oldestFirst ? [...(posts ?? [])].reverse() : (posts ?? []);
+    for (const post of ordered) days.set(post.day, [...(days.get(post.day) ?? []), post]);
+    return [...days];
+  }, [posts, oldestFirst]);
 
   const light = now ? wallLight(now) : "dia";
-  const latest = posts?.[0];
   const opened = overlay?.kind === "cosita" ? posts?.find((post) => post.id === overlay.id) : undefined;
-  const titleOf = (day: string, first: boolean) => {
-    if (day === today) return "Más temprano";
-    if (first) return "Ese mismo día";
-    return isYesterday(day, today) ? "Ayer" : dayLabel(day, today);
+  const titleOf = (day: string) => {
+    const label = dayLabel(day, today);
+    return day === today ? `Hoy, ${label}` : isYesterday(day, today) ? `Ayer, ${label}` : label;
   };
 
   return (
@@ -323,27 +354,29 @@ export default function MuroPage() {
               <p>Aquí todavía no hay nada. Nadie ha preguntado, así que empieza con lo que sea.</p>
             </div>
           )}
-          {latest && <Ultimo post={latest} now={now} today={today} onOpen={() => show({ kind: "cosita", id: latest.id })} />}
-          {sections.map(
-            ({ day, all, rest, first }) =>
-              rest.length > 0 && (
-                <section key={day} id={first ? undefined : `dia-${day}`}>
-                  <h2>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={tulipFor(counts[day] ?? all.length)} alt="" />
-                    {titleOf(day, first)}
-                  </h2>
-                  <div className="mu-columnas">
-                    {intoColumns(rest, wide ? 3 : 2).map((column, index) => (
-                      <div key={index}>
-                        {column.map((post) => (
-                          <Cosita key={post.id} post={post} now={now} onOpen={() => show({ kind: "cosita", id: post.id })} />
-                        ))}
-                      </div>
+          {sections.length > 0 && (
+            <>
+              <button type="button" className="mu-orden" onClick={() => void turn()} disabled={turning}>
+                <ArrowDownUp size={18} aria-hidden="true" />
+                {oldestFirst ? "Lo primero arriba" : "Lo más nuevo arriba"}
+              </button>
+              <div className="mu-hilo">
+                {sections.map(([day, all]) => (
+                  <section key={day} id={`dia-${day}`}>
+                    <h2>
+                      <span>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={tulipFor(counts[day] ?? all.length)} alt="" />
+                        {titleOf(day)}
+                      </span>
+                    </h2>
+                    {all.map((post) => (
+                      <Cosita key={post.id} post={post} now={now} onOpen={() => show({ kind: "cosita", id: post.id })} />
                     ))}
-                  </div>
-                </section>
-              )
+                  </section>
+                ))}
+              </div>
+            </>
           )}
           {more && posts && <div ref={sentinel} key={posts.length} className="mu-fin" />}
         </div>
