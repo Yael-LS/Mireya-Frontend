@@ -13,6 +13,7 @@ import { BookHeart,
   Flower2,
   GraduationCap,
   Heart,
+  Images,
   Lightbulb,
   Menu,
   MessageCircle,
@@ -813,6 +814,14 @@ export default function Home() {
             >
               <BookHeart size={17} />
               Mi diario
+            </Link>
+
+            <Link
+              href="/muro"
+              className="mt-2.5 flex items-center justify-center gap-2 rounded-full border border-white/80 bg-[#d5e4ea]/80 px-4 py-2.5 text-sm text-[#1f4259] transition hover:bg-[#d5e4ea]"
+            >
+              <Images size={17} />
+              Nadie me preguntó
             </Link>
 
             <Link

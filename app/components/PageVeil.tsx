@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { usePathname, useRouter } from "next/navigation";
 
 // Color de cada lugar: el velo se funde hacia el color del lugar al que va.
-const COLORS: Record<string, string> = { "/": "#f8dbe3", "/refugio": "#f9e4ea", "/diario": "#cfe3f5" };
+const COLORS: Record<string, string> = { "/": "#f8dbe3", "/refugio": "#f9e4ea", "/diario": "#cfe3f5", "/muro": "#cfdfe6" };
 const NAVIGATE_EVENT = "mireya:navigate";
 const FADE_IN_MS = 260;
 // Si la página tarda de más, el velo se quita de todos modos.
