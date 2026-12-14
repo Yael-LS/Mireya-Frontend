@@ -17,11 +17,13 @@ import { BookHeart,
   Lightbulb,
   Menu,
   MessageCircle,
+  Mic,
   Music,
   Pencil,
   Plus,
   RefreshCw,
   Sparkles,
+  Square,
   Trash2,
   Tv,
   User,
@@ -41,12 +43,15 @@ import ScrapbookBackground from "./components/ScrapbookBackground";
 import SpotifyTrack from "./components/SpotifyTrack";
 import { MAX_PHOTOS, PhotoStack, PhotoTray, PhotoViewer } from "./components/ChatPhoto";
 import { preparePhoto } from "./lib/photo";
+import { RecordingBar, VoiceDraft, VoicePlayer, useVoiceRecorder } from "./components/ChatAudio";
+import { canRecord, uploadVoice } from "./lib/audio";
+import type { VoiceNote } from "./lib/audio";
 import TulipIcon from "./components/TulipIcon";
 import WelcomeCurtain from "./components/WelcomeCurtain";
 import { RECALL_KEY } from "./components/refugio-types";
 import type { RecallMoment } from "./components/refugio-types";
 
-type Message = { id?: string; role: "user" | "assistant"; content: string; created_at?: string; hearted?: boolean; photo_urls?: (string | null)[]; photo_saved?: boolean[] };
+type Message = { id?: string; role: "user" | "assistant"; content: string; created_at?: string; hearted?: boolean; photo_urls?: (string | null)[]; photo_saved?: boolean[]; audio_url?: string | null; audio_seconds?: number | null };
 type StreamEvent = { type: string; delta?: string; message?: string; user_message_id?: string; message_id?: string | null };
 type ChatMode = "normal" | "invitado" | "mireya" | "nostalgia";
 type Session = { id: string; title: string; created_at: string; updated_at: string; chat_mode?: ChatMode };
@@ -285,6 +290,16 @@ export default function Home() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [error, setError] = useState("");
+  // Un audio por mensaje: se graba, se puede escuchar o borrar, y se manda.
+  const [voice, setVoice] = useState<VoiceNote | null>(null);
+  const recorder = useVoiceRecorder(setVoice, setError);
+  const [uploadingVoice, setUploadingVoice] = useState(false);
+  // «Detener»: se puede en cuanto su mensaje quedó guardado y hasta que llega la respuesta.
+  const stopper = useRef<AbortController | null>(null);
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  // Solo donde el navegador deja grabar (en http sin candado, no).
+  const [micReady, setMicReady] = useState(false);
+  useEffect(() => setMicReady(canRecord()), []);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [revealed, setRevealed] = useState(false);
   const reveal = useCallback(() => setRevealed(true), []);
@@ -455,9 +470,10 @@ export default function Home() {
 
   const sendMessage = async (prompt?: string) => {
     const question = (prompt ?? input).trim();
-    // Una sugerencia (prompt) va sin las fotos elegidas.
+    // Una sugerencia (prompt) va sin las fotos ni el audio.
     const attached = prompt === undefined ? photos : [];
-    if ((!question && !attached.length) || isStreaming) return;
+    const voiceNote = prompt === undefined ? voice : null;
+    if ((!question && !attached.length && !voiceNote) || isStreaming || recorder.recording) return;
     if (!currentSessionId) return setRoleOpen(true);
 
     let prepared: { photo_base64: string; photo_type: string }[] = [];
@@ -471,6 +487,19 @@ export default function Home() {
       }
     }
 
+    let audio: { path: string; seconds: number } | undefined;
+    if (voiceNote) {
+      setUploadingVoice(true);
+      try {
+        audio = { path: await uploadVoice(voiceNote), seconds: voiceNote.seconds };
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Tu audio no alcanzó a subir.");
+        return;
+      } finally {
+        setUploadingVoice(false);
+      }
+    }
+
     if (/taylor|swift|bibble|fairytopia/i.test(question)) {
       confetti({
         particleCount: 45,
@@ -480,18 +509,37 @@ export default function Home() {
     }
 
     const previews = attached.map((item) => item.preview);
-    setMessages((current) => [...current, { role: "user", content: question, ...(previews.length ? { photo_urls: previews } : {}) }, { role: "assistant", content: "" }]);
+    const heard = voiceNote ? { audio_url: voiceNote.url, audio_seconds: voiceNote.seconds } : {};
+    setMessages((current) => [...current, { role: "user", content: question, ...(previews.length ? { photo_urls: previews } : {}), ...heard }, { role: "assistant", content: "" }]);
     setInput("");
     if (attached.length) setPhotos([]);
+    if (voiceNote) setVoice(null);
     if (textareaRef.current) textareaRef.current.style.height = "auto";
 
-    const result = await streamReply(currentSessionId, { message: question, ...(prepared.length ? { photos: prepared } : {}) });
+    const result = await streamReply(currentSessionId, { message: question, ...(prepared.length ? { photos: prepared } : {}), ...(audio ? { audio } : {}) });
+    if (result === "stopped") {
+      // Su mensaje ya se quitó del servidor: vuelve a la caja para corregirlo.
+      setMessages((current) => current.slice(0, -1));
+      setInput((current) => current || question);
+      if (attached.length) setPhotos(attached);
+      if (voiceNote) setVoice({ ...voiceNote, path: undefined });
+      requestAnimationFrame(() => {
+        const box = textareaRef.current;
+        if (!box) return;
+        box.focus();
+        box.style.height = "auto";
+        box.style.height = `${Math.min(box.scrollHeight, 140)}px`;
+      });
+      return;
+    }
     if (result === "lost") {
       // Su mensaje no alcanzó a guardarse: se le devuelve a la caja de texto
       // (con sus fotos) para que no tenga que escribirlo otra vez.
       setMessages((current) => current.slice(0, -1));
       setInput(question);
       if (attached.length) setPhotos(attached);
+      // Se vuelve a subir: el servidor pudo haber borrado el que no se guardó.
+      if (voiceNote) setVoice({ ...voiceNote, path: undefined });
     }
 
     // Tras la respuesta (no antes), una invitación suave a su Refugio.
@@ -508,11 +556,30 @@ export default function Home() {
     await streamReply(currentSessionId, { retry: true });
   };
 
+  // Quita del servidor su último mensaje sin respuesta. Si la respuesta ya había
+  // llegado, se recarga la conversación para mostrarla y se devuelve false.
+  const pendingRef = useRef<string | null>(null);
+  const withdraw = async (sessionId: string, messageId: string | null) => {
+    if (!messageId) return false;
+    try {
+      await request(`sessions/${sessionId}/messages/${messageId}`, { method: "DELETE" });
+      return true;
+    } catch {
+      void request<Message[]>(`sessions/${sessionId}/messages`).then(setMessages).catch(() => null);
+      return false;
+    }
+  };
+
+  const stopReply = () => stopper.current?.abort();
+
   // "ok": hubo respuesta. "saved": su mensaje está guardado pero sin respuesta.
-  // "lost": su mensaje no llegó al servidor.
-  const streamReply = async (sessionId: string, payload: { message?: string; retry?: boolean; photos?: { photo_base64: string; photo_type: string }[] }): Promise<"ok" | "saved" | "lost"> => {
+  // "lost": su mensaje no llegó al servidor. "stopped": ella lo detuvo.
+  const streamReply = async (sessionId: string, payload: { message?: string; retry?: boolean; photos?: { photo_base64: string; photo_type: string }[]; audio?: { path: string; seconds: number } }): Promise<"ok" | "saved" | "lost" | "stopped"> => {
     setError("");
     setIsStreaming(true);
+    const controller = new AbortController();
+    stopper.current = controller;
+    pendingRef.current = null;
     let saved = Boolean(payload.retry);
     let answered = false;
 
@@ -521,6 +588,7 @@ export default function Home() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ session_id: sessionId, stream: true, ...payload }),
+        signal: controller.signal,
       });
 
       if (!response.ok || !response.body) {
@@ -544,6 +612,11 @@ export default function Home() {
         if (event.type === "response.created" && event.user_message_id) {
           saved = true;
           const id = event.user_message_id;
+          // Un reintento no se detiene: su texto ya no está en la caja para corregirlo.
+          if (!payload.retry) {
+            pendingRef.current = id;
+            setPendingId(id);
+          }
           setMessages((current) => current.map((message, index) => (index === current.length - 2 ? { ...message, id } : message)));
         }
         // La respuesta se cortó en el servidor y vuelve a empezar: se borra lo parcial.
@@ -552,6 +625,7 @@ export default function Home() {
         }
         if (event.type === "response.completed") {
           answered = true;
+          setPendingId(null);
           if (event.message_id) {
             const id = event.message_id;
             setMessages((current) => current.map((message, index) => (index === current.length - 1 ? { ...message, id } : message)));
@@ -573,6 +647,12 @@ export default function Home() {
       if (!answered) throw new Error("La respuesta se interrumpió antes de terminar.");
       return "ok";
     } catch (cause) {
+      if (controller.signal.aborted) {
+        setMessages((current) => current.slice(0, -1));
+        // Se quita antes de soltar isStreaming, para que no asome «Pedir respuesta».
+        // Si la respuesta le ganó, withdraw recarga la conversación con ella.
+        return (await withdraw(sessionId, pendingRef.current)) ? "stopped" : "saved";
+      }
       const msg = cause instanceof Error ? cause.message : "Ocurrió un pequeño imprevisto con la memoria.";
       setError(msg);
       // Lo que alcanzó a salir de la respuesta no se guardó: se quita para que
@@ -580,6 +660,8 @@ export default function Home() {
       setMessages((current) => current.slice(0, -1));
       return saved ? "saved" : "lost";
     } finally {
+      stopper.current = null;
+      setPendingId(null);
       setIsStreaming(false);
       textareaRef.current?.focus();
     }
@@ -608,7 +690,14 @@ export default function Home() {
     if (!currentSessionId || Date.now() - refreshPhotos.current < 60_000) return;
     refreshPhotos.current = Date.now();
     void request<Message[]>(`sessions/${currentSessionId}/messages`)
-      .then((data) => setMessages((current) => current.map((message) => ({ ...message, photo_urls: data.find((d) => d.id === message.id)?.photo_urls ?? message.photo_urls }))))
+      .then((data) =>
+        setMessages((current) =>
+          current.map((message) => {
+            const fresh = data.find((d) => d.id === message.id);
+            return { ...message, photo_urls: fresh?.photo_urls ?? message.photo_urls, audio_url: fresh?.audio_url ?? message.audio_url };
+          })
+        )
+      )
       .catch(() => null);
   };
 
@@ -1013,7 +1102,7 @@ export default function Home() {
 
                       <div className={`msg-line flex max-w-full items-center gap-1.5 ${message.role === "user" ? "flex-row-reverse" : ""}`}>
                       <div
-                        className={`group relative min-w-0 ${message.role === "user" ? `bubble-user ${message.photo_urls?.length ? (message.content ? "has-photo" : "is-photo-only") : ""}` : "bubble-note"}`}
+                        className={`group relative min-w-0 ${message.role === "user" ? `bubble-user ${message.photo_urls?.length ? (message.content || message.audio_url ? "has-photo" : "is-photo-only") : message.audio_url ? "has-audio" : ""}` : "bubble-note"}`}
                         // Doble toque para reaccionar, como en WhatsApp.
                         onDoubleClick={() => void toggleHeart(message)}
                       >
@@ -1029,7 +1118,12 @@ export default function Home() {
                         {message.role === "user" ? (
                           <>
                             {Boolean(message.photo_urls?.length) && (
-                              <PhotoStack urls={message.photo_urls ?? []} createdAt={message.created_at} alone={!message.content} onOpen={(index) => setViewing({ message, index })} onBroken={reloadPhotos} />
+                              <PhotoStack urls={message.photo_urls ?? []} createdAt={message.created_at} alone={!message.content && !message.audio_url} onOpen={(index) => setViewing({ message, index })} onBroken={reloadPhotos} />
+                            )}
+                            {message.audio_url && (
+                              <div className={message.photo_urls?.length ? "mt-3 px-1" : ""}>
+                                <VoicePlayer src={message.audio_url} seconds={message.audio_seconds ?? 0} onBroken={reloadPhotos} />
+                              </div>
                             )}
                             {message.content && <p className="whitespace-pre-wrap text-[13.5px] leading-relaxed sm:text-[15px]">{message.content}</p>}
                           </>
@@ -1160,6 +1254,7 @@ export default function Home() {
               }}
               className="mx-auto max-w-3xl"
             >
+              {voice && !recorder.recording && <VoiceDraft voice={voice} onRemove={() => setVoice(null)} />}
               {photos.length > 0 && <PhotoTray previews={photos.map((item) => item.preview)} onRemove={removePhoto} onAdd={() => photoInput.current?.click()} />}
               <div className="flex items-end gap-2 rounded-[1.4rem] border border-white/90 bg-white/70 p-1.5 shadow-[0_10px_24px_-16px_rgba(122,44,67,.6)] transition focus-within:bg-white/90 focus-within:ring-4 focus-within:ring-white/50 sm:p-2">
                 <input
@@ -1182,6 +1277,9 @@ export default function Home() {
                 >
                   <Camera size={19} strokeWidth={1.8} />
                 </button>
+                {recorder.recording ? (
+                  <RecordingBar elapsed={recorder.elapsed} onCancel={recorder.cancel} onStop={recorder.stop} />
+                ) : (
                 <textarea
                   ref={textareaRef}
                   value={input}
@@ -1197,13 +1295,41 @@ export default function Home() {
                   placeholder={withMireya ? "Cuéntame lo que quieras..." : "Pregúntale al biógrafo sobre Mireya..."}
                   className="max-h-36 min-h-[38px] sm:min-h-[42px] flex-1 resize-none bg-transparent px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs sm:text-sm text-[#42222b] placeholder-[#b07d8d] outline-none font-sans"
                 />
+                )}
+                {!recorder.recording && micReady && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError("");
+                      void recorder.start();
+                    }}
+                    disabled={isStreaming || uploadingVoice || !currentSessionId || Boolean(voice)}
+                    aria-label={voice ? "Ya grabaste un audio para este mensaje" : "Grabar un audio"}
+                    className={`grid size-9 shrink-0 place-items-center rounded-xl transition sm:size-10 disabled:opacity-50 ${voice ? "bg-[#fde9ee] text-[#be4d69]" : "text-[#9e3b56] hover:bg-white/80"}`}
+                  >
+                    <Mic size={19} strokeWidth={1.8} />
+                  </button>
+                )}
+                {isStreaming && pendingId ? (
+                  <button
+                    type="button"
+                    onClick={stopReply}
+                    aria-label="Detener y corregir el mensaje"
+                    title="Detener y corregir el mensaje"
+                    className="grid size-9 sm:size-10 place-items-center rounded-xl bg-[#522b37] text-[#fff0f3] transition hover:bg-[#3d1d27]"
+                  >
+                    <Square size={13} fill="currentColor" strokeWidth={0} />
+                  </button>
+                ) : (
                 <button
                   type="submit"
-                  disabled={(!input.trim() && !photos.length) || isStreaming || !currentSessionId}
+                  disabled={(!input.trim() && !photos.length && !voice) || isStreaming || uploadingVoice || recorder.recording || !currentSessionId}
+                  aria-label="Enviar"
                   className="grid size-9 sm:size-10 place-items-center rounded-xl bg-[#522b37] text-[#fff0f3] transition hover:bg-[#3d1d27] disabled:bg-[#edd0d7] disabled:text-white"
                 >
-                  {isStreaming ? <Sparkles size={16} className="animate-spin" /> : <ArrowUp size={16} />}
+                  {isStreaming || uploadingVoice ? <Sparkles size={16} className="animate-spin" /> : <ArrowUp size={16} />}
                 </button>
+                )}
               </div>
             </form>
           </footer>
