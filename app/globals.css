@@ -90,6 +90,26 @@ body { margin: 0; background: radial-gradient(circle at 11% 10%, rgba(228, 211, 
 .chat-viewer-arrow:disabled { opacity: .25; }
 @media (prefers-reduced-motion: reduce) { .chat-viewer { animation: none; } }
 
+/* Video en el chat: la portada con su círculo de carga, en la bandeja y en la burbuja */
+.video-draft { display: flex; align-items: center; gap: 16px; padding: 14px 14px 14px 16px; }
+.video-thumb { transform: rotate(-3deg); }
+.video-cover { position: relative; display: grid; place-items: center; overflow: hidden; width: min(220px, 56vw); height: min(280px, 71vw); border-radius: 12px 2px 2px 2px; background: #f6e2e8; }
+.is-alone .video-cover { border-radius: 2px; }
+.video-thumb .video-cover { width: 76px; height: 76px; border-radius: 2px; }
+.chat-polaroid .video-cover img, .chat-tray-thumb .video-cover img { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; object-fit: cover; border-radius: 0; }
+.video-cover.is-dim::after { content: ""; position: absolute; inset: 0; background: rgba(74, 34, 48, .45); }
+.video-ring { position: relative; z-index: 1; width: 62px; height: 62px; transform: rotate(-90deg); }
+.video-thumb .video-ring { width: 46px; height: 46px; }
+.video-ring circle { fill: none; stroke: rgba(255, 255, 255, .35); stroke-width: 4; }
+.video-ring .is-done { stroke: #fff; stroke-linecap: round; transition: stroke-dashoffset .25s linear; }
+.video-play { position: relative; z-index: 1; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 999px; background: rgba(255, 252, 248, .92); color: #5c2a3c; }
+.video-play svg { width: 24px; height: 24px; }
+.video-thumb .video-play { width: 32px; height: 32px; }
+.video-thumb .video-play svg { width: 15px; height: 15px; }
+.video-polaroid { cursor: pointer; }
+.video-polaroid .chat-polaroid-date { display: flex; justify-content: space-between; gap: 12px; }
+.chat-viewer-video { max-width: 100%; max-height: 100%; min-height: 0; border-radius: 10px; background: #000; }
+
 /* Audios en el chat */
 .bubble-user.has-audio { padding: 10px 14px 10px 10px; }
 .bubble-user.has-audio > p { margin: 10px 6px 2px 8px; }

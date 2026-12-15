@@ -7,7 +7,7 @@ import { ChevronLeft, ChevronRight, Heart, Plus, X } from "lucide-react";
 export const MAX_PHOTOS = 4;
 
 const ZONE = "America/Mexico_City";
-const stamp = (iso?: string) => {
+export const stamp = (iso?: string) => {
   const date = iso ? new Date(iso) : new Date();
   const day = new Intl.DateTimeFormat("es-MX", { timeZone: ZONE, day: "numeric", month: "short" }).format(date).replace(".", "");
   const time = new Intl.DateTimeFormat("es-MX", { timeZone: ZONE, hour: "numeric", minute: "2-digit", hour12: true }).format(date).replace(/\s?([ap])\.?\s?m\.?/i, " $1m");

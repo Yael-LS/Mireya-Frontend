@@ -44,14 +44,17 @@ import SpotifyTrack from "./components/SpotifyTrack";
 import { MAX_PHOTOS, PhotoStack, PhotoTray, PhotoViewer } from "./components/ChatPhoto";
 import { preparePhoto } from "./lib/photo";
 import { RecordingBar, VoiceDraft, VoicePlayer, useVoiceRecorder } from "./components/ChatAudio";
+import { VideoBubble, VideoDraft, VideoViewer, useVideoFailed } from "./components/ChatVideo";
 import { canRecord, uploadVoice } from "./lib/audio";
+import { VideoJob, isVideo } from "./lib/video";
+import type { SentVideo } from "./lib/video";
 import type { VoiceNote } from "./lib/audio";
 import TulipIcon from "./components/TulipIcon";
 import WelcomeCurtain from "./components/WelcomeCurtain";
 import { RECALL_KEY } from "./components/refugio-types";
 import type { RecallMoment } from "./components/refugio-types";
 
-type Message = { id?: string; role: "user" | "assistant"; content: string; created_at?: string; hearted?: boolean; photo_urls?: (string | null)[]; photo_saved?: boolean[]; audio_url?: string | null; audio_seconds?: number | null };
+type Message = { id?: string; role: "user" | "assistant"; content: string; created_at?: string; hearted?: boolean; photo_urls?: (string | null)[]; photo_saved?: boolean[]; audio_url?: string | null; audio_seconds?: number | null; video_path?: string | null; video_url?: string | null; video_poster_url?: string | null; video_seconds?: number | null; video_job?: VideoJob };
 type StreamEvent = { type: string; delta?: string; message?: string; user_message_id?: string; message_id?: string | null };
 type ChatMode = "normal" | "invitado" | "mireya" | "nostalgia";
 type Session = { id: string; title: string; created_at: string; updated_at: string; chat_mode?: ChatMode };
@@ -294,6 +297,12 @@ export default function Home() {
   const [voice, setVoice] = useState<VoiceNote | null>(null);
   const recorder = useVoiceRecorder(setVoice, setError);
   const [uploadingVoice, setUploadingVoice] = useState(false);
+  // Un video por mensaje: se comprime y sube mientras ella escribe. Si lo manda
+  // antes de que termine, waitingVideo mantiene el mensaje en espera en el chat.
+  const [video, setVideo] = useState<VideoJob | null>(null);
+  const videoFailed = useVideoFailed(video);
+  const [waitingVideo, setWaitingVideo] = useState(false);
+  const [watching, setWatching] = useState<{ src: string; poster?: string | null; createdAt?: string } | null>(null);
   // «Detener»: se puede en cuanto su mensaje quedó guardado y hasta que llega la respuesta.
   const stopper = useRef<AbortController | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -473,7 +482,9 @@ export default function Home() {
     // Una sugerencia (prompt) va sin las fotos ni el audio.
     const attached = prompt === undefined ? photos : [];
     const voiceNote = prompt === undefined ? voice : null;
-    if ((!question && !attached.length && !voiceNote) || isStreaming || recorder.recording) return;
+    const clip = prompt === undefined ? video : null;
+    if (clip?.snapshot().status === "failed") return;
+    if ((!question && !attached.length && !voiceNote && !clip) || isStreaming || recorder.recording) return;
     if (!currentSessionId) return setRoleOpen(true);
 
     let prepared: { photo_base64: string; photo_type: string }[] = [];
@@ -510,19 +521,15 @@ export default function Home() {
 
     const previews = attached.map((item) => item.preview);
     const heard = voiceNote ? { audio_url: voiceNote.url, audio_seconds: voiceNote.seconds } : {};
-    setMessages((current) => [...current, { role: "user", content: question, ...(previews.length ? { photo_urls: previews } : {}), ...heard }, { role: "assistant", content: "" }]);
+    const mine: Message = { role: "user", content: question, ...(previews.length ? { photo_urls: previews } : {}), ...heard, ...(clip ? { video_job: clip } : {}) };
+    setMessages((current) => [...current, mine, ...(clip ? [] : [{ role: "assistant" as const, content: "" }])]);
     setInput("");
     if (attached.length) setPhotos([]);
     if (voiceNote) setVoice(null);
     if (textareaRef.current) textareaRef.current.style.height = "auto";
 
-    const result = await streamReply(currentSessionId, { message: question, ...(prepared.length ? { photos: prepared } : {}), ...(audio ? { audio } : {}) });
-    if (result === "stopped") {
-      // Su mensaje ya se quitó del servidor: vuelve a la caja para corregirlo.
-      setMessages((current) => current.slice(0, -1));
+    const backToBox = () => {
       setInput((current) => current || question);
-      if (attached.length) setPhotos(attached);
-      if (voiceNote) setVoice({ ...voiceNote, path: undefined });
       requestAnimationFrame(() => {
         const box = textareaRef.current;
         if (!box) return;
@@ -530,6 +537,43 @@ export default function Home() {
         box.style.height = "auto";
         box.style.height = `${Math.min(box.scrollHeight, 140)}px`;
       });
+    };
+
+    if (clip) {
+      setVideo(null);
+      setError("");
+      const controller = new AbortController();
+      stopper.current = controller;
+      setIsStreaming(true);
+      setWaitingVideo(true);
+      const ready = await clip.settled(controller.signal);
+      setWaitingVideo(false);
+      if (!ready) {
+        // Lo detuvo o el video falló: todo vuelve a la caja (el video sigue cargando ahí).
+        stopper.current = null;
+        setMessages((current) => current.slice(0, -1));
+        setIsStreaming(false);
+        setVideo(clip);
+        backToBox();
+        return;
+      }
+      setMessages((current) => [...current, { role: "assistant", content: "" }]);
+    }
+    const returnVideo = () => {
+      if (!clip) return;
+      // Se vuelve a subir: el servidor ya borró el anterior.
+      clip.reupload();
+      setVideo(clip);
+    };
+
+    const result = await streamReply(currentSessionId, { message: question, ...(prepared.length ? { photos: prepared } : {}), ...(audio ? { audio } : {}), ...(clip ? { video: clip.payload() } : {}) });
+    if (result === "stopped") {
+      // Su mensaje ya se quitó del servidor: vuelve a la caja para corregirlo.
+      setMessages((current) => current.slice(0, -1));
+      if (attached.length) setPhotos(attached);
+      if (voiceNote) setVoice({ ...voiceNote, path: undefined });
+      returnVideo();
+      backToBox();
       return;
     }
     if (result === "lost") {
@@ -540,6 +584,7 @@ export default function Home() {
       if (attached.length) setPhotos(attached);
       // Se vuelve a subir: el servidor pudo haber borrado el que no se guardó.
       if (voiceNote) setVoice({ ...voiceNote, path: undefined });
+      returnVideo();
     }
 
     // Tras la respuesta (no antes), una invitación suave a su Refugio.
@@ -574,7 +619,7 @@ export default function Home() {
 
   // "ok": hubo respuesta. "saved": su mensaje está guardado pero sin respuesta.
   // "lost": su mensaje no llegó al servidor. "stopped": ella lo detuvo.
-  const streamReply = async (sessionId: string, payload: { message?: string; retry?: boolean; photos?: { photo_base64: string; photo_type: string }[]; audio?: { path: string; seconds: number } }): Promise<"ok" | "saved" | "lost" | "stopped"> => {
+  const streamReply = async (sessionId: string, payload: { message?: string; retry?: boolean; photos?: { photo_base64: string; photo_type: string }[]; audio?: { path: string; seconds: number }; video?: SentVideo }): Promise<"ok" | "saved" | "lost" | "stopped"> => {
     setError("");
     setIsStreaming(true);
     const controller = new AbortController();
@@ -669,6 +714,15 @@ export default function Home() {
 
   // Caben hasta 4 fotos por mensaje; si eligió más, se toman las primeras.
   const pickPhotos = (files: FileList | null) => {
+    const clip = Array.from(files ?? []).find(isVideo);
+    if (clip) {
+      // El video va en su propio mensaje.
+      if (photos.length || voice || (files?.length ?? 0) > 1) return setError("El video va solo en su mensaje: manda las fotos o el audio aparte.");
+      setError("");
+      setVideo(new VideoJob(clip));
+      textareaRef.current?.focus();
+      return;
+    }
     const room = MAX_PHOTOS - photos.length;
     const chosen = Array.from(files ?? []).slice(0, Math.max(0, room));
     if (!chosen.length) return;
@@ -694,7 +748,7 @@ export default function Home() {
         setMessages((current) =>
           current.map((message) => {
             const fresh = data.find((d) => d.id === message.id);
-            return { ...message, photo_urls: fresh?.photo_urls ?? message.photo_urls, audio_url: fresh?.audio_url ?? message.audio_url };
+            return { ...message, photo_urls: fresh?.photo_urls ?? message.photo_urls, audio_url: fresh?.audio_url ?? message.audio_url, video_url: fresh?.video_url ?? message.video_url, video_poster_url: fresh?.video_poster_url ?? message.video_poster_url };
           })
         )
       )
@@ -1102,7 +1156,7 @@ export default function Home() {
 
                       <div className={`msg-line flex max-w-full items-center gap-1.5 ${message.role === "user" ? "flex-row-reverse" : ""}`}>
                       <div
-                        className={`group relative min-w-0 ${message.role === "user" ? `bubble-user ${message.photo_urls?.length ? (message.content || message.audio_url ? "has-photo" : "is-photo-only") : message.audio_url ? "has-audio" : ""}` : "bubble-note"}`}
+                        className={`group relative min-w-0 ${message.role === "user" ? `bubble-user ${message.video_job || message.video_path ? (message.content ? "has-photo" : "is-photo-only") : message.photo_urls?.length ? (message.content || message.audio_url ? "has-photo" : "is-photo-only") : message.audio_url ? "has-audio" : ""}` : "bubble-note"}`}
                         // Doble toque para reaccionar, como en WhatsApp.
                         onDoubleClick={() => void toggleHeart(message)}
                       >
@@ -1119,6 +1173,20 @@ export default function Home() {
                           <>
                             {Boolean(message.photo_urls?.length) && (
                               <PhotoStack urls={message.photo_urls ?? []} createdAt={message.created_at} alone={!message.content && !message.audio_url} onOpen={(index) => setViewing({ message, index })} onBroken={reloadPhotos} />
+                            )}
+                            {(message.video_job || message.video_path) && (
+                              <VideoBubble
+                                job={message.video_job}
+                                poster={message.video_poster_url ?? null}
+                                seconds={message.video_seconds ?? 0}
+                                createdAt={message.created_at}
+                                alone={!message.content}
+                                onOpen={() => {
+                                  const src = message.video_job?.url ?? message.video_url;
+                                  if (src) setWatching({ src, poster: message.video_job?.snapshot().poster ?? message.video_poster_url, createdAt: message.created_at });
+                                }}
+                                onBroken={reloadPhotos}
+                              />
                             )}
                             {message.audio_url && (
                               <div className={message.photo_urls?.length ? "mt-3 px-1" : ""}>
@@ -1160,7 +1228,7 @@ export default function Home() {
                             <div className="relative size-9 overflow-hidden rounded-full shadow-[0_0_0_2px_#fff,0_0_0_3.5px_rgba(240,202,213,.95)]">
                               <Image src="/bibble.png" alt="Bibble pensando" fill sizes="36px" className="object-cover" />
                             </div>
-                            <span className="font-hand text-lg leading-tight text-[#9e3b56]">Bibble está buscando en sus recuerdos</span>
+                            <span className="font-hand text-lg leading-tight text-[#9e3b56]">{messages[index - 1]?.video_job || messages[index - 1]?.video_path ? "Bibble está viendo tu video" : "Bibble está buscando en sus recuerdos"}</span>
                             <span className="typing-dots" aria-hidden="true"><i /><i /><i /></span>
                           </div>
                         )}
@@ -1180,6 +1248,7 @@ export default function Home() {
                     </div>
                   </div>
                 ))}
+                {waitingVideo && <p className="-mt-2 mr-12 text-right text-[12.5px] text-[#7d4a5a]" role="status">Se manda en cuanto esté listo</p>}
                 {!isStreaming && !error && messages.at(-1)?.role === "user" && (
                   <div className="bubble-in ml-auto flex max-w-[86%] flex-wrap items-center justify-end gap-2 text-right sm:max-w-[80%]" role="note">
                     <p className="text-[11px] text-[#8f475a] sm:text-xs">Tu mensaje está guardado, pero el biógrafo no alcanzó a responderlo.</p>
@@ -1255,12 +1324,22 @@ export default function Home() {
               className="mx-auto max-w-3xl"
             >
               {voice && !recorder.recording && <VoiceDraft voice={voice} onRemove={() => setVoice(null)} />}
+              {video && (
+                <VideoDraft
+                  job={video}
+                  onRemove={() => {
+                    video.discard();
+                    setVideo(null);
+                  }}
+                  onOpen={() => setWatching({ src: video.url, poster: video.snapshot().poster })}
+                />
+              )}
               {photos.length > 0 && <PhotoTray previews={photos.map((item) => item.preview)} onRemove={removePhoto} onAdd={() => photoInput.current?.click()} />}
               <div className="flex items-end gap-2 rounded-[1.4rem] border border-white/90 bg-white/70 p-1.5 shadow-[0_10px_24px_-16px_rgba(122,44,67,.6)] transition focus-within:bg-white/90 focus-within:ring-4 focus-within:ring-white/50 sm:p-2">
                 <input
                   ref={photoInput}
                   type="file"
-                  accept="image/*"
+                  accept="image/*,video/*"
                   multiple
                   className="hidden"
                   onChange={(event) => {
@@ -1271,9 +1350,9 @@ export default function Home() {
                 <button
                   type="button"
                   onClick={() => photoInput.current?.click()}
-                  disabled={isStreaming || !currentSessionId || photos.length >= MAX_PHOTOS}
-                  aria-label={photos.length >= MAX_PHOTOS ? `Ya son ${MAX_PHOTOS} fotos, el máximo` : "Añadir una foto"}
-                  className={`grid size-9 shrink-0 place-items-center rounded-xl transition sm:size-10 disabled:opacity-50 ${photos.length ? "bg-[#fde9ee] text-[#be4d69]" : "text-[#9e3b56] hover:bg-white/80"}`}
+                  disabled={isStreaming || !currentSessionId || photos.length >= MAX_PHOTOS || Boolean(video)}
+                  aria-label={photos.length >= MAX_PHOTOS ? `Ya son ${MAX_PHOTOS} fotos, el máximo` : video ? "Ya elegiste un video para este mensaje" : "Añadir una foto o un video"}
+                  className={`grid size-9 shrink-0 place-items-center rounded-xl transition sm:size-10 disabled:opacity-50 ${photos.length || video ? "bg-[#fde9ee] text-[#be4d69]" : "text-[#9e3b56] hover:bg-white/80"}`}
                 >
                   <Camera size={19} strokeWidth={1.8} />
                 </button>
@@ -1303,15 +1382,18 @@ export default function Home() {
                       setError("");
                       void recorder.start();
                     }}
-                    disabled={isStreaming || uploadingVoice || !currentSessionId || Boolean(voice)}
+                    disabled={isStreaming || uploadingVoice || !currentSessionId || Boolean(voice) || Boolean(video)}
                     aria-label={voice ? "Ya grabaste un audio para este mensaje" : "Grabar un audio"}
                     className={`grid size-9 shrink-0 place-items-center rounded-xl transition sm:size-10 disabled:opacity-50 ${voice ? "bg-[#fde9ee] text-[#be4d69]" : "text-[#9e3b56] hover:bg-white/80"}`}
                   >
                     <Mic size={19} strokeWidth={1.8} />
                   </button>
                 )}
-                {isStreaming && pendingId ? (
+                {isStreaming && (pendingId || waitingVideo) ? (
+                  // Con su propia key: si React reutiliza el botón de enviar, el mismo
+                  // toque que detiene vuelve a mandar el mensaje.
                   <button
+                    key="stop"
                     type="button"
                     onClick={stopReply}
                     aria-label="Detener y corregir el mensaje"
@@ -1322,8 +1404,9 @@ export default function Home() {
                   </button>
                 ) : (
                 <button
+                  key="send"
                   type="submit"
-                  disabled={(!input.trim() && !photos.length && !voice) || isStreaming || uploadingVoice || recorder.recording || !currentSessionId}
+                  disabled={(!input.trim() && !photos.length && !voice && !video) || videoFailed || isStreaming || uploadingVoice || recorder.recording || !currentSessionId}
                   aria-label="Enviar"
                   className="grid size-9 sm:size-10 place-items-center rounded-xl bg-[#522b37] text-[#fff0f3] transition hover:bg-[#3d1d27] disabled:bg-[#edd0d7] disabled:text-white"
                 >
@@ -1344,6 +1427,7 @@ export default function Home() {
       )}
 
       {memoryOpen && <MemoriesBox api={request} onClose={() => setMemoryOpen(false)} />}
+      {watching && <VideoViewer src={watching.src} poster={watching.poster} createdAt={watching.createdAt} onClose={() => setWatching(null)} />}
       {viewing && Boolean(viewing.message.photo_urls?.length) && (
         <PhotoViewer
           urls={viewing.message.photo_urls ?? []}
